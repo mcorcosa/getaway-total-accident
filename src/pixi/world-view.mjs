@@ -745,9 +745,17 @@ function paintBodyChips(surface, impact, paint) {
   }
 }
 
-const markerTints = {
+export const markerTints = {
   pickup: colors.gold, wrench: 0x8cf3a4, paint: 0xff91cc, takeover: 0xbce4ff, destination: colors.aqua,
 };
+
+export function primaryGuidance(drive) {
+  const { objective } = drive.segment;
+  if (!drive.pickedUp && (objective.pickups || objective.pickup)) return 'pickup';
+  if (objective.paintShop && !drive.paintVisited) return 'paint';
+  if (objective.takeover && !drive.takeover) return 'takeover';
+  return 'destination';
+}
 
 function marker(parent, point, kind, label) {
   const node = group(parent, label, point.x, point.y);
@@ -808,9 +816,7 @@ function objectiveMarkers(parent, camera, drive, { width, height, overlays }) {
   }
   let guided;
   return (shot, lead, reducedMotion, player, shake) => {
-    const collecting = !drive.pickedUp && Boolean(objective.pickups || objective.pickup);
-    const mandatory = collecting ? 'pickup' : objective.paintShop && !drive.paintVisited ? 'paint' :
-      objective.takeover && !drive.takeover ? 'takeover' : 'destination';
+    const mandatory = primaryGuidance(drive);
     const presentation = { player, zoom: shot.zoom / shot.base.zoom };
     let next;
     let retained;
@@ -927,8 +933,8 @@ export function liveWorld(parent, drive, width, height, overlays, loss = false) 
       parkedCars.get(taken).destroy({ children: true });
       parkedCars.delete(taken);
     }
-    const kind = objective.pickup && !drive.pickedUp ? 'pickup' : 'destination';
-    const goal = objective[kind];
+    const kind = primaryGuidance(drive);
+    const goal = kind === 'pickup' ? objective.pickup ?? objective.destination : objective.destination;
     const presentation = drivePresentation(drive);
     const lead = !reducedMotion.matches && presentation ? presentation.lead : { x: 0, y: 0 };
     const shot = driveShot(width, height, drive, goal, overlays, lead, reducedMotion.matches, presentation);

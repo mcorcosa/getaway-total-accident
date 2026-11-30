@@ -98,6 +98,31 @@ test('the installed chapter passes the regular campaign gate', async () => {
     wrongPayout.missions[24].payout += 1;
     assert.equal(validateChapter(wrongPayout, installedWorld), wrongPayout);
     assert.throws(() => validateChapterOneProgression(wrongPayout, installedWorld), /\(C1-25\)\.payout: use the approved payout/);
+
+    const tuned = structuredClone(installed);
+    const patrolJobs = tuned.missions.filter(mission => mission.patrol);
+    const speeds = [108, 114, 118, 122, 126];
+    assert.equal(patrolJobs.length, speeds.length);
+    for (const [index, mission] of patrolJobs.entries()) mission.patrol.speed = speeds[index];
+    assert.equal(validateChapter(tuned, installedWorld), tuned);
+    assert.equal(validateChapterOneProgression(tuned, installedWorld), tuned);
+
+    const patrol = patrolJobs[0].patrol;
+    for (const speed of [0, Infinity, NaN]) {
+      patrol.speed = speed;
+      assert.throws(() => validateChapter(tuned, installedWorld), /patrol\.speed: expected a (positive|finite) number/);
+    }
+    patrol.speed = speeds[0];
+    for (const [key, value] of [['captureRadius', 30], ['captureSeconds', 1.5]]) {
+      const approved = patrol[key];
+      patrol[key] = value;
+      assert.equal(validateChapter(tuned, installedWorld), tuned);
+      assert.throws(() => validateChapterOneProgression(tuned, installedWorld), /use the approved parked northbound pass patrol/);
+      patrol[key] = approved;
+    }
+    patrol.activation.span[0] = 239;
+    assert.equal(validateChapter(tuned, installedWorld), tuned);
+    assert.throws(() => validateChapterOneProgression(tuned, installedWorld), /use the approved parked northbound pass patrol/);
   }
 });
 

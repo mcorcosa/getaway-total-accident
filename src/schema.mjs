@@ -525,7 +525,7 @@ function validateRedesign(chapter, world, root) {
     check(Boolean(patrol) === pursuitJobs.has(order), `${path}.patrol`, 'use the approved pursuit jobs');
     if (patrol) {
       const pass = patrol.activation;
-      check(patrol.speed === 64 && patrol.captureRadius === 29 && patrol.captureSeconds === 1.4 &&
+      check(patrol.captureRadius === 29 && patrol.captureSeconds === 1.4 &&
         pass?.kind === 'pass' && pass.axis === 'y' && pass.coordinate === 1320 && pass.direction === -1 &&
         pass.span[0] === 238 && pass.span[1] === 338 &&
         pass.spawn.x === 312 && pass.spawn.y === 1320 && pass.spawn.heading === -Math.PI / 2,

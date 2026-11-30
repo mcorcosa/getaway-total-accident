@@ -97,15 +97,20 @@ async function drive(page) {
 
 function geometry(view) {
   const { player, damage } = view.drive;
-  const camera = node(view, 'world-camera').position;
-  const root = node(view, 'player-car').position;
+  const { position: camera, zoom } = node(view, 'world-camera');
+  const { position: root, pose: rendered, ancestor } = node(view, 'player-car');
   const body = node(view, 'city-hatchback-body');
   assert.equal(body?.ancestor, 'player-car', `Expected the healthy live texture in ${view.phase} at ${damage} pips, ` +
     `pose ${JSON.stringify(player)}, scene ${view.scene.filter(item => item.label.startsWith('city-hatchback')).map(item => item.label)}`);
-  const zoom = (root.y - camera.y) / player.y;
-  closeTo(root.x, camera.x + player.x * zoom);
-  const sin = Math.sin(player.heading);
-  const cos = Math.cos(player.heading);
+  assert.equal(ancestor, 'world-camera');
+  closeTo(root.x, camera.x + rendered.x * zoom);
+  closeTo(root.y, camera.y + rendered.y * zoom);
+  const distance = Math.hypot(rendered.x - player.x, rendered.y - player.y);
+  assert.ok(distance <= player.speed * STEP + .002, `Rendered car trails the simulation by ${distance} world units`);
+  const turn = rendered.heading - player.heading;
+  assert.ok(Math.abs(Math.atan2(Math.sin(turn), Math.cos(turn))) <= car.turn * STEP + .002);
+  const sin = Math.sin(rendered.heading);
+  const cos = Math.cos(rendered.heading);
   const x = (body.position.x - root.x) / zoom;
   const y = (body.position.y - root.y) / zoom;
   const scale = Math.abs(sin) > Math.abs(cos)
@@ -116,19 +121,20 @@ function geometry(view) {
   }));
   return { scale, x: x * cos + y * sin, y: -x * sin + y * cos, underside: node(view, 'car-lean-underside').visible,
     engineSmoke: node(view, 'engine-smoke').visible,
-    tires, zoom, damage, heading: player.heading, pace: player.speed / car.speed };
+    tires, zoom, damage, heading: rendered.heading, pace: player.speed / car.speed };
 }
 
-async function steer(page, mobile, direction, distance = 48) {
+async function steer(page, mobile, direction) {
   if (!mobile) {
     const key = direction > 0 ? 'ArrowRight' : 'ArrowLeft';
     await page.key(key, 'rawKeyDown');
     return () => page.key(key, 'keyUp');
   }
-  const thumb = { ...await page.center('drive:steer'), id: 1 };
-  await contact(page, 'touchStart', [thumb]);
-  await contact(page, 'touchMove', [{ ...thumb, x: thumb.x + distance * direction }]);
-  return () => contact(page, 'touchEnd');
+  const side = direction > 0 ? 'right' : 'left';
+  const finger = { ...await page.center(`drive:${side}-zone`), id: 1 };
+  await contact(page, 'touchStart', [finger]);
+  assert.deepEqual((await scene(page)).input, { left: direction < 0, right: direction > 0, brake: false, steering: direction });
+  return () => contact(page, 'touchEnd', [finger]);
 }
 
 const sample = async page => geometry(await scene(page));
@@ -238,20 +244,6 @@ test('Live Canal Ward car motion follows real steering and honors Reduced Motion
       assert.equal(flat.underside, false);
       assert.deepEqual(flat.tires, []);
       if (!reduced) await page.screenshot(join(evidence, `flat-${key}.png`));
-      if (width === 390 && !reduced) {
-        const liftGentle = await steer(page, mobile, direction, 13);
-        await poll(async () => {
-          const { input } = await scene(page);
-          return input.steering > 0 && input.steering < .5;
-        }, 'a genuine gentle touch steer');
-        await delay(100);
-        const gentle = await sample(page);
-        closeTo(gentle.scale, 1);
-        assert.equal(gentle.underside, false);
-        assert.deepEqual(gentle.tires, []);
-        await liftGentle();
-        await fullSpeed(page);
-      }
       const brake = mobile ? { ...await page.center('drive:brake'), id: 2 } : undefined;
       const lift = await steer(page, mobile, direction);
       const turn = await poll(async () => {
@@ -265,6 +257,7 @@ test('Live Canal Ward car motion follows real steering and honors Reduced Motion
       } else {
         const capture = page.screenshot(join(evidence, `turn-${key}.png`));
         await lift();
+        assert.deepEqual((await scene(page)).input, { left: false, right: false, brake: false, steering: 0 });
         if (mobile) await contact(page, 'touchStart', [brake]);
         else await page.key('ArrowDown', 'rawKeyDown');
         await capture;

@@ -190,7 +190,9 @@ export function target(parent, controls, {
   node.interactiveChildren = false;
   node.cursor = enabled ? 'pointer' : 'default';
 
-  const control = { node, id, name, action, value, enabled, role, selected, expanded, reveal, drive, enter };
+  const control = { node, id, name, action, value, enabled, role, selected, expanded, reveal, drive, enter,
+    setPressed(held) { node.tint = held ? 0xbfc8d4 : 0xffffff; },
+  };
   controls.push(control);
   return control;
 }

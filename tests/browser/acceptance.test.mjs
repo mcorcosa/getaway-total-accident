@@ -8,6 +8,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { gameServer } from '../../scripts/serve.mjs';
 import { driveFrame } from '../../src/renderer.mjs';
 import { SAVE_KEY } from '../../src/save.mjs';
+import { STEP } from '../../src/simulation.mjs';
 import { STARTER_VEHICLE_ID, vehicles } from '../../src/vehicles.mjs';
 import { bodyFits, makeMap } from '../../src/world.mjs';
 import { launchBrowser, openPage, poll } from './cdp.mjs';
@@ -422,29 +423,22 @@ async function assertOrangeBody(page, pixels, car) {
 
 function verifyTouchControls(view) {
   const brake = control(view, 'drive:brake');
-  const pad = control(view, 'drive:steer');
   const { hudBottom } = playfield(view);
-  assert.ok(brake.interactive && pad.interactive);
-  assert.ok(brake.bounds.x > 0 && brake.bounds.x + brake.bounds.width < view.width / 2);
-  assert.ok(pad.bounds.x > view.width / 2 && pad.bounds.x + pad.bounds.width < view.width);
-  for (const { bounds } of [brake, pad]) {
-    assert.ok(bounds.height >= 44 && bounds.y > hudBottom && bounds.y + bounds.height < view.height);
+  const { x, y, width, height } = brake.bounds;
+  assert.ok(brake.interactive && width >= 108 && height >= 64 && y > hudBottom && y + height < view.height);
+  assert.equal(x + width / 2, view.width / 2);
+  for (const [direction, offset] of [['left', 0], ['right', view.width / 2]]) {
+    const zone = control(view, `drive:${direction}-zone`);
+    assert.ok(zone.interactive && object(view, `steer-cue:${direction}`).visible);
+    assert.deepEqual(zone.bounds, { x: offset, y: 0, width: view.width / 2, height: view.height });
   }
-  assert.ok(pad.bounds.width >= 108 && pad.bounds.width > pad.bounds.height * 1.8);
-  assert.ok(Math.abs(brake.bounds.y + brake.bounds.height - pad.bounds.y - pad.bounds.height) < .01);
   assert.equal(control(view, 'drive:left'), undefined);
   assert.equal(control(view, 'drive:right'), undefined);
 }
 
-function steeringOffset(view) {
-  const { x, y, width, height } = control(view, 'drive:steer').bounds;
-  const thumb = object(view, 'steer-thumb').position;
-  return { x: thumb.x - (x + width / 2), y: thumb.y - (y + height / 2) };
-}
-
-function verifyCenteredStick(view) {
-  const { x, y } = steeringOffset(view);
-  assert.ok(Math.hypot(x, y) < 1, `The thumb is centered, offset was ${x}, ${y}`);
+function verifySteeringCues(view, left = false, right = false) {
+  assert.equal(object(view, 'held:left').visible, left);
+  assert.equal(object(view, 'held:right').visible, right);
 }
 
 async function holdBrake(page, mobile) {
@@ -485,7 +479,7 @@ function visibleObjective(view, { allowGlowOverlap = false } = {}) {
 
 function cameraDisplacement(view) {
   const { width, height, drive } = view;
-  const touch = control(view, 'drive:steer');
+  const touch = control(view, 'drive:left-zone');
   const footerTop = control(view, 'drive:brake').bounds.y - (touch ? 0 : 23);
   const goal = drive.objective.pickup && !drive.pickup ? drive.objective.pickup : drive.objective.destination;
   const base = driveFrame(width, height, drive.player, goal, { hudBottom: width < 680 ? 100 : 61, footerTop });
@@ -632,18 +626,15 @@ async function captureFirstBend(page, name, mobile, segment, turnDirection = 1) 
   const direction = Math.sign(headingDelta(turnTo, player.heading));
   assert.equal(direction, turnDirection);
   const key = direction > 0 ? 'ArrowRight' : 'ArrowLeft';
-  if (mobile) {
-    const pad = await holdPoint(page, 'steer', 2);
-    await contact(page, 'touchStart', [pad]);
-    await contact(page, 'touchMove', [{ ...pad, x: pad.x + direction * 42 }]);
-  } else {
-    await page.key(key, 'rawKeyDown');
-  }
+  const finger = mobile ? await holdPoint(page, direction > 0 ? 'right-zone' : 'left-zone', 2) : null;
+  if (finger) await contact(page, 'touchStart', [finger]);
+  else await page.key(key, 'rawKeyDown');
   await poll(async () => {
     const view = await snapshot(page);
-    return view.input.brake && view.input.steering === direction && angleDifference(view.drive.player.heading, turnTo) < .10;
+    return view.input.brake && view.input.steering === direction && !view.input.touchSteering &&
+      angleDifference(view.drive.player.heading, turnTo) < .10;
   }, 'turn toward the open street using the real steering control');
-  if (mobile) await contact(page, 'touchEnd', [await holdPoint(page, 'steer', 2)]);
+  if (finger) await contact(page, 'touchEnd', [finger]);
   else await page.key(key, 'keyUp');
   if (!mobile) {
     await settle(page);
@@ -736,7 +727,7 @@ async function clearHouseMarker(page, opener, name, mobile) {
   const prefix = `${name}-${opener.id.toLowerCase()}`;
   const clearMarker = await waitForWorldDestination(page, opener.id, 3000, { fullBounds: true });
   assert.equal(visibleObjective(clearMarker).label, 'world-destination');
-  const finger = mobile ? await holdPoint(page, 'steer', 2) : null;
+  const finger = mobile ? await holdPoint(page, 'right-zone', 2) : null;
   const approach = await poll(async () => {
     const view = await snapshot(page);
     return view.phase === 'driving' && view.drive.player.y <= destination.y + 93 && view;
@@ -748,24 +739,15 @@ async function clearHouseMarker(page, opener, name, mobile) {
   assert.ok(player.y - destination.y > 55 && player.speed >= .90 * hatchback.speed);
   assert.equal(approach.drive.damage, hatchback.maxDamage);
 
-  if (finger) {
-    await contact(page, 'touchStart', [finger]);
-    await contact(page, 'touchMove', [{ ...finger, x: finger.x + 21 }]);
-  } else {
-    await page.key('ArrowRight', 'rawKeyDown');
-  }
+  if (finger) await contact(page, 'touchStart', [finger]);
+  else await page.key('ArrowRight', 'rawKeyDown');
   try {
     const corrected = await poll(async () => {
       const view = await snapshot(page);
       return view.phase === 'driving' && view.input.right &&
         headingDelta(view.drive.player.heading, spawn.heading) >= .19 && view;
     }, 'make a small right correction toward the house marker', 1800);
-    assert.equal(corrected.input.brake, false);
-    if (finger) {
-      assert.ok(corrected.input.touchSteering && corrected.input.steering > .25 && corrected.input.steering < .65);
-    } else {
-      assert.equal(corrected.input.steering, 1);
-    }
+    assert.deepEqual(corrected.input, { ...neutral, right: true, steering: 1 });
     assert.ok(headingDelta(corrected.drive.player.heading, spawn.heading) < .40);
   } finally {
     if (finger) await contact(page, 'touchEnd', [finger]);
@@ -782,6 +764,174 @@ async function clearHouseMarker(page, opener, name, mobile) {
   await shot(page, `${prefix}-house-clear`);
   return finished;
 }
+
+function controlPatch(bounds) {
+  return { kind: 'shift', x: Math.ceil(bounds.x + 5), y: Math.ceil(bounds.y + 5),
+    width: Math.floor(bounds.width - 10), height: Math.floor(bounds.height - 10), dy: 0 };
+}
+
+async function expectPressed(page, id, touch, evidenceName) {
+  const initial = await snapshot(page);
+  const bounds = control(initial, id).bounds;
+  const point = await page.center(id);
+  const before = await page.pixels();
+  if (evidenceName) await writeFile(join(evidence, evidenceName + '-before.png'), before);
+  if (touch) await contact(page, 'touchStart', [{ ...point, id: 1 }]);
+  else await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...point, button: 'left', clickCount: 1 });
+  await settle(page);
+  const held = await snapshot(page);
+  assert.equal(held.phase, initial.phase, id + ' must activate on release');
+  assert.equal(object(held, 'keyboard-focus').visible, false);
+  assert.deepEqual(control(held, id).bounds, bounds, id + ' must keep its hit area');
+  const pixels = await page.pixels();
+  const diff = await pixelSamples(page, before, { ...controlPatch(bounds), next: pixels.toString('base64') });
+  assert.ok(diff.mean > 1 && diff.mismatch > .08, id + ' must visibly tint on pointer down: ' + JSON.stringify(diff));
+  if (evidenceName) await writeFile(join(evidence, evidenceName + '-held.png'), pixels);
+  return {
+    point, before, bounds,
+    async release(at = point) {
+      if (touch) await contact(page, 'touchEnd');
+      else await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...at, button: 'left', clickCount: 1 });
+    },
+  };
+}
+
+test('Pointer button faces tint while held and keyboard focus stays keyboard-only', { timeout: 65000 }, async () => {
+  const regular = process.env.GTC_UI_TEST_ORIGIN ?? origin;
+  const noRing = view => assert.equal(object(view, 'keyboard-focus').visible, false);
+  await inBrowser('mobile-pressed', { width: 390, height: 600, mobile: true }, async page => {
+    const garage = await expectPressed(page, 'nav:garage', true);
+    await garage.release();
+    noRing(await phase(page, 'garage'));
+    const category = await expectPressed(page, 'garage:category:next', true, 'phone-garage-category');
+    await category.release();
+    const changed = await snapshot(page);
+    assert.equal(object(changed, 'garage-category').text, 'Hatchback');
+    noRing(changed);
+    await shot(page, 'phone-garage-category-after');
+    const thumbnail = await expectPressed(page, 'garage:thumbnail:city-hatchback', true);
+    await contact(page, 'touchCancel');
+    await settle(page);
+    const restored = await pixelSamples(page, thumbnail.before,
+      { ...controlPatch(thumbnail.bounds), next: (await page.pixels()).toString('base64') });
+    assert.equal(restored.mismatch, 0, 'Touch cancellation must restore the thumbnail face');
+    const sale = await expectPressed(page, 'garage:tab:sale', true);
+    await sale.release();
+    const forSale = await snapshot(page);
+    assert.equal(control(forSale, 'garage:tab:sale').selected, true);
+    assert.equal(control(forSale, 'garage:buy').enabled, false);
+    noRing(forSale);
+    const back = await expectPressed(page, 'garage:story', true);
+    await back.release();
+    noRing(await phase(page, 'home'));
+
+    const job = await expectPressed(page, mission('C1-01'), true, 'phone-story-mission');
+    await moveContacts(page, { ...job.point, y: job.point.y - 20, id: 1 });
+    await job.release();
+    noRing(await phase(page, 'home'));
+    await pressStoryKey(page, 'End');
+    await page.press('Tab');
+    assert.ok(object(await snapshot(page), 'keyboard-focus').visible, 'Tab must visibly focus the Story control');
+    const next = await expectPressed(page, mission('C1-01'), true);
+    await next.release();
+    noRing(await phase(page, 'briefing'));
+    const play = await expectPressed(page, action('start'), true);
+    await play.release();
+    await phase(page, 'driving');
+    const brake = await holdPoint(page, 'brake', 7);
+    const pause = { ...await page.center('drive:pause'), id: 8 };
+    await contact(page, 'touchStart', [brake]);
+    await settle(page);
+    assert.equal((await snapshot(page)).input.brake, true);
+    const beforePause = await page.pixels();
+    await contact(page, 'touchStart', [pause]);
+    await settle(page);
+    const heldPause = await snapshot(page);
+    assert.equal(heldPause.phase, 'driving');
+    assert.equal(heldPause.input.brake, true);
+    const patch = controlPatch(control(heldPause, 'drive:pause').bounds);
+    const pauseTint = await pixelSamples(page, beforePause,
+      { ...patch, next: (await page.pixels()).toString('base64') });
+    assert.ok(pauseTint.mean > 1 && pauseTint.mismatch > .08, 'A second touch must tint Pause while Brake is held');
+    await contact(page, 'touchEnd', [pause]);
+    noRing(await phase(page, 'pause'));
+    await contact(page, 'touchEnd', [brake]);
+  }, 'observe=1', regular);
+
+  await inBrowser('garage-purchase-pressed', { width: 390, height: 568, mobile: true }, async page => {
+    const seeded = { ...(await snapshot(page)).progress, bank: 700 };
+    await page.read((key, value) => localStorage.setItem(key, JSON.stringify(value)), SAVE_KEY, seeded);
+    await reload(page, 'home');
+    await page.click('nav:garage');
+    await phase(page, 'garage');
+    await page.click('garage:tab:sale');
+    for (let i = 0; i < 12 && !control(await snapshot(page), 'garage:buy').interactive; i += 1) await page.press('Tab');
+    assert.ok(object(await snapshot(page), 'garage-scroll-thumb').visible, 'Use a genuinely scrollable Garage');
+    const buy = await expectPressed(page, 'garage:buy', true);
+    await moveContacts(page, { ...buy.point, y: buy.point.y - 15, id: 1 });
+    await buy.release();
+    const safe = await snapshot(page);
+    assert.equal(safe.progress.bank, 700);
+    assert.equal(safe.progress.ownedVehicleIds.includes('street-coupe'), false);
+    const confirm = await expectPressed(page, 'garage:buy', true);
+    await confirm.release();
+    const purchased = await snapshot(page);
+    assert.equal(purchased.progress.bank, 250);
+    assert.equal(purchased.progress.ownedVehicleIds.filter(id => id === 'street-coupe').length, 1);
+    noRing(purchased);
+  }, 'observe=1', regular);
+
+  await inBrowser('desktop-pressed', { width: 1200, height: 800 }, async page => {
+    const garage = await expectPressed(page, 'nav:garage', false);
+    await garage.release();
+    noRing(await phase(page, 'garage'));
+    const category = await expectPressed(page, 'garage:category:next', false, 'desktop-garage-category');
+    const outside = { x: 10, y: category.point.y };
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...outside, button: 'left', buttons: 1 });
+    await settle(page);
+    const returned = await pixelSamples(page, category.before,
+      { ...controlPatch(category.bounds), next: (await page.pixels()).toString('base64') });
+    assert.equal(returned.mismatch, 0, 'Dragging outside must immediately restore the control face');
+    await category.release(outside);
+    assert.equal(object(await snapshot(page), 'garage-category').text, 'All');
+    await shot(page, 'desktop-garage-category-after');
+    await page.press('Tab');
+    assert.ok(object(await snapshot(page), 'keyboard-focus').visible);
+    await page.press('Tab');
+    assert.equal((await snapshot(page)).focus, 'garage:tab:sale');
+    await page.press('Space');
+    assert.equal(control(await snapshot(page), 'garage:tab:sale').selected, true);
+    const back = await expectPressed(page, 'garage:story', false);
+    await back.release();
+    noRing(await phase(page, 'home'));
+    const job = await expectPressed(page, mission('C1-01'), false);
+    await job.release();
+    noRing(await phase(page, 'briefing'));
+    const play = await expectPressed(page, action('start'), false, 'desktop-briefing-play');
+    const drift = { x: play.point.x + 12, y: play.point.y + 5 };
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...drift, button: 'left', buttons: 1 });
+    await settle(page);
+    const driftTint = await pixelSamples(page, play.before,
+      { ...controlPatch(play.bounds), next: (await page.pixels()).toString('base64') });
+    assert.ok(driftTint.mean > 1 && driftTint.mismatch > .08, 'An in-button drift must keep the held face');
+    await play.release(drift);
+    await phase(page, 'driving');
+    const pause = await expectPressed(page, 'drive:pause', false);
+    await pause.release();
+    noRing(await phase(page, 'pause'));
+    await page.press('Tab');
+    assert.equal((await snapshot(page)).focus, action('resume'));
+    assert.ok(object(await snapshot(page), 'keyboard-focus').visible);
+    await page.press('Enter');
+    await phase(page, 'driving');
+    await phase(page, 'success', straightDriveTimeout(chapter.missions[0]));
+    const bank = await expectPressed(page, action('bank'), false, 'desktop-result-bank');
+    await bank.release();
+    const home = await phase(page, 'home');
+    noRing(home);
+    assert.equal(home.progress.bank, mainPayout);
+  }, 'observe=1', regular);
+});
 
 test('Authored Home, briefing, paused driving, hands-off clear and single bank', { timeout: 70000 }, async () => {
   await inBrowser('desktop', {}, async page => {
@@ -982,156 +1132,132 @@ test('An installed Coupe resumes the isolated legacy C1-15 bonus after reload', 
   });
 });
 
-test('390×600 pad drags make small highway-speed corrections and countersteer through center', { timeout: 20000 }, async t => {
-  async function cruise(page) {
-    await openMission(page, 'C1-01');
-    await start(page);
-    const view = await poll(async () => {
-      const scene = await snapshot(page);
-      return scene.phase === 'driving' && scene.drive.player.speed === hatchback.speed && scene;
-    }, 'City Hatchback to reach cruise speed');
-    return { course: view.drive.player.heading, finger: await holdPoint(page, 'steer', 2) };
-  }
-
-  await inBrowser('high-speed-hub-pull', { width: 390, height: 600, mobile: true }, async page => {
-    const { course, finger } = await cruise(page);
-    await contact(page, 'touchStart', [finger]);
-    await moveContacts(page, { ...finger, x: finger.x + 15 });
-
-    async function sample() {
-      return page.read(async () => {
-        const read = () => {
-          const scene = window.__getawayScene();
-          return { player: scene.drive.player, input: scene.input };
-        };
-        const from = read();
-        const start = performance.now();
-        const end = await new Promise(resolve => {
-          function frame(time) {
-            if (time - start >= 200) resolve(time);
-            else requestAnimationFrame(frame);
-          }
-          requestAnimationFrame(frame);
-        });
-        return { from, to: read(), seconds: (end - start) / 1000 };
-      });
-    }
-
-    const pull = await sample();
-    const yaw = headingDelta(pull.to.player.heading, pull.from.player.heading) * .2 / pull.seconds;
-    assert.ok(pull.from.player.speed >= .90 * hatchback.speed);
-    assert.ok(yaw > .025 && yaw < 5 * Math.PI / 180, `15 px at cruise should turn gently, measured ${yaw} radians in 200 ms`);
-    assert.ok(pull.to.input.steering > .08 && pull.to.input.steering < .20);
-    assert.equal(pull.to.input.touchSteering, true);
-    await contact(page, 'touchEnd', [finger]);
-    const lifted = await sample();
-    const { from, to } = lifted;
-    const lateral = -(to.player.x - from.player.x) * Math.sin(course) + (to.player.y - from.player.y) * Math.cos(course);
-    assert.deepEqual(to.input, neutral);
-    assert.ok(angleDifference(to.player.heading, from.player.heading) < 1e-6, 'lifting does not add yaw');
-    assert.ok(Math.abs(lateral) < 5, `residual lateral travel was ${lateral}`);
-    t.diagnostic(`15 px at cruise: ${(yaw * 180 / Math.PI).toFixed(2)}° per 200 ms; ${lateral.toFixed(2)} units lateral after lift`);
-    await shot(page, 'mobile-390-high-speed-neutral-after-lift');
-  });
-
-  await inBrowser('high-speed-hub-countersteer', { width: 390, height: 600, mobile: true }, async page => {
-    const { course, finger } = await cruise(page);
-    await contact(page, 'touchStart', [finger]);
-    for (const [dx, dy] of [[18, 0], [18, 4], [17, 8]]) {
-      await moveContacts(page, { ...finger, x: finger.x + dx, y: finger.y + dy });
-    }
-    await moveContacts(page, finger);
-    const centered = await snapshot(page);
-    assert.deepEqual(centered.input, neutral, 'a curved hub pull neutralizes at center without lifting');
-    verifyCenteredStick(centered);
-    const rightYaw = headingDelta(centered.drive.player.heading, course);
-    assert.ok(rightYaw > .035, 'the curved pull actually turned the car');
-    await moveContacts(page, { ...finger, x: finger.x + 8 });
-    assert.deepEqual((await snapshot(page)).input, neutral, 'the touch neutral band absorbs small horizontal motion');
-
-    await moveContacts(page, { ...finger, x: finger.x - 12, y: finger.y + 3 });
-    const opposite = await snapshot(page);
-    assert.ok(opposite.input.left && opposite.input.steering < -.025 && opposite.input.steering > -.14);
-    await shot(page, 'mobile-390-high-speed-countersteer');
-    await moveContacts(page, { ...finger, x: finger.x - 17, y: finger.y + 2 });
-    await poll(async () => {
-      const player = (await snapshot(page)).drive.player;
-      const heading = headingDelta(player.heading, course);
-      return heading < rightYaw - .03 && Math.abs(heading) < .035;
-    }, 'the opposite hub correction to recover the starting heading', 1800);
-    await moveContacts(page, finger);
-    await poll(async () => {
-      const { drive: { player } } = await snapshot(page);
-      return angleDifference(player.travelHeading, course) < .045;
-    }, 'the line of travel to recover with the hub neutral', 1800);
-    assert.deepEqual((await snapshot(page)).input, neutral);
-    await contact(page, 'touchEnd', [finger]);
-  });
-});
-
-for (const [width, height] of [[390, 600], [320, 568]]) {
-  test(`${width}×${height} steering pad anchors at either edge and ignores vertical travel`, { timeout: 22000 }, async () => {
-    await inBrowser(`mobile-pad-edges-${width}`, { width, height, mobile: true }, async page => {
+test('390×600 short and sustained screen holds match keyboard steering at cruise', { timeout: 26000 }, async t => {
+  async function pulse(inputType, tickTarget) {
+    let result;
+    await inBrowser(`mobile-digital-${inputType}-${tickTarget}`, { width: 390, height: 600, mobile: true }, async page => {
       await openMission(page, 'C1-01');
       await start(page);
-      await holdBrake(page, true);
-      await poll(async () => (await snapshot(page)).drive.player.speed === 0, 'the brake to park the car');
-      const parked = await snapshot(page);
-      verifyTouchControls(parked);
-      const { x, y, width: length, height: breadth } = control(parked, 'drive:steer').bounds;
-      const stopped = { ...neutral, brake: true };
-      const gains = [];
-      for (const anchor of [x + 2, x + length - 2]) {
-        const finger = { x: anchor, y: y + breadth / 2, id: 2 };
-        await contact(page, 'touchStart', [finger]);
-        let view = await snapshot(page);
-        assert.deepEqual(view.input, stopped, 'touch-down is neutral at either marked edge');
-        assert.equal(object(view, 'held:steer').visible, true);
-        verifyCenteredStick(view);
-
-        async function drag(dx, dy) {
-          const point = { ...finger, x: finger.x + dx, y: finger.y + dy };
-          assert.ok(point.x >= 0 && point.x < width && point.y >= 0 && point.y < height);
-          await moveContacts(page, point);
-          const moved = await snapshot(page);
-          assert.equal(moved.input.brake, true);
-          assert.equal(moved.drive.player.speed, 0);
-          assert.ok(Math.abs(steeringOffset(moved).y) < 1);
-          return moved;
-        }
-        view = await drag(0, -72);
-        assert.deepEqual(view.input, stopped, 'vertical movement outside the pad stays neutral');
-        verifyCenteredStick(view);
-        assert.deepEqual((await drag(8, -72)).input, stopped, 'the neutral band stays relative to touch-down');
-        const right = (await drag(15, -72)).input;
-        assert.ok(right.right && right.touchSteering && right.steering > .12 && right.steering < .26);
-        const left = (await drag(-15, -100)).input;
-        assert.ok(left.left && left.touchSteering && Math.abs(left.steering + right.steering) < .001);
-        gains.push(right.steering);
-        view = await drag(42, -72);
-        assert.deepEqual(view.input, { ...stopped, right: true, steering: 1, touchSteering: true });
-        await shot(page, `mobile-${width}-pad-${anchor < x + length / 2 ? 'left' : 'right'}-edge-lock`);
-        assert.deepEqual((await drag(-42, 18)).input, { ...stopped, left: true, steering: -1, touchSteering: true });
-        view = await drag(0, -40);
-        assert.deepEqual(view.input, stopped, 'returning to the original X clears a full pull');
-        verifyCenteredStick(view);
-        await contact(page, 'touchEnd', [finger]);
-        view = await snapshot(page);
-        assert.deepEqual(view.input, stopped);
-        assert.equal(object(view, 'held:steer').visible, false);
+      await poll(async () => (await snapshot(page)).drive.player.speed === hatchback.speed,
+        'the City Hatchback to reach cruise speed');
+      const finger = await holdPoint(page, 'right-zone', 1);
+      const touch = inputType === 'touch';
+      await page.read((eventType, tickTarget, step) => {
+        const read = () => {
+          const { drive, input } = window.__getawayScene();
+          return { input, elapsed: drive.elapsed, player: drive.player };
+        };
+        window.digitalPulse = new Promise((resolve, reject) => {
+          window.addEventListener(eventType, () => {
+            const before = read();
+            const samples = {};
+            function sample() {
+              const frame = read();
+              const ticks = Math.round((frame.elapsed - before.elapsed) / step);
+              if (frame.input.right && ticks > 0) samples[ticks] = frame;
+              if (ticks >= tickTarget) {
+                if (frame.input.right) resolve({ before, samples });
+                else reject(new Error('Steering was released during the matched pulse'));
+              } else requestAnimationFrame(sample);
+            }
+            requestAnimationFrame(sample);
+          }, { capture: true, once: true });
+        });
+      }, touch ? 'pointerdown' : 'keydown', tickTarget, STEP);
+      if (touch) await contact(page, 'touchStart', [finger]);
+      else await page.key('ArrowRight', 'rawKeyDown');
+      result = await page.read(() => window.digitalPulse);
+      if (touch) await contact(page, 'touchEnd', [finger]);
+      else await page.key('ArrowRight', 'keyUp');
+      assert.equal(result.before.player.speed, hatchback.speed);
+      assert.deepEqual(result.before.input, neutral);
+      for (const { input } of Object.values(result.samples)) {
+        assert.deepEqual(input, { ...neutral, right: true, steering: 1 });
       }
-      assert.ok(Math.abs(gains[0] - gains[1]) < .001, 'both edges have the same proportional gain');
+      const lifted = await snapshot(page);
+      assert.deepEqual(lifted.input, neutral);
+      verifySteeringCues(lifted);
+      await settle(page);
+      const settled = await snapshot(page);
+      assert.ok(angleDifference(lifted.drive.player.heading, settled.drive.player.heading) < 1e-6);
+    });
+    return result;
+  }
 
-      const offCenter = { x: x + length * .71, y: y + 8, id: 2 };
-      await contact(page, 'touchStart', [offCenter]);
-      assert.deepEqual((await snapshot(page)).input, stopped);
-      await moveContacts(page, { ...offCenter, x: offCenter.x + 18, y: offCenter.y - 64 });
-      assert.ok((await snapshot(page)).input.right);
-      await contact(page, 'touchCancel');
-      const canceled = await snapshot(page);
-      assert.deepEqual(canceled.input, neutral);
-      verifyCenteredStick(canceled);
-      assert.equal(object(canceled, 'held:steer').visible, false);
+  for (const [label, minimum, target] of [['tap', 2, 4], ['hold', 10, 14]]) {
+    const touch = await pulse('touch', target);
+    const keyboard = await pulse('key', target);
+    const ticks = Math.max(...Object.keys(touch.samples).map(Number).filter(tick => keyboard.samples[tick]));
+    assert.ok(ticks >= minimum, `Both controls sampled matching ${label} ticks, saw ${ticks}`);
+    const measure = ({ before, samples }) => {
+      const { player } = samples[ticks];
+      return { yaw: headingDelta(player.heading, before.player.heading), speed: player.speed };
+    };
+    const actual = measure(touch);
+    const expected = measure(keyboard);
+    assert.ok(actual.yaw > .035);
+    assert.ok(Math.abs(actual.yaw - expected.yaw) < 1e-6);
+    assert.ok(Math.abs(actual.speed - expected.speed) < 1e-6);
+    t.diagnostic(`${label}: ${ticks} matching ticks, ${(actual.yaw * 180 / Math.PI).toFixed(2)}° yaw and ${actual.speed.toFixed(2)} speed for touch and key`);
+  }
+});
+
+for (const [width, height] of [[390, 600], [320, 568], [720, 390]]) {
+  test(`${width}×${height} screen sides steer from touch-down and the center brake wins on both edges`, { timeout: 18000 }, async () => {
+    await inBrowser(`mobile-split-sides-${width}`, { width, height, mobile: true }, async page => {
+      await openMission(page, 'C1-01');
+      const view = await start(page);
+      verifyTouchControls(view);
+      visibleObjective(view);
+      verifySteeringCues(view);
+      await shot(page, `mobile-${width}-split-neutral`);
+      const { bounds: brake } = control(view, 'drive:brake');
+      for (const x of [brake.x + 2, brake.x + brake.width - 2]) {
+        const finger = { x, y: brake.y + brake.height / 2, id: 1 };
+        await contact(page, 'touchStart', [finger]);
+        const pressed = await snapshot(page);
+        assert.deepEqual(pressed.input, { ...neutral, brake: true });
+        assert.equal(object(pressed, 'held:brake').visible, true);
+        verifySteeringCues(pressed);
+        await contact(page, 'touchEnd', [finger]);
+        assert.deepEqual((await snapshot(page)).input, neutral);
+      }
+
+      const releaseBrake = await holdBrake(page, true);
+      await poll(async () => (await snapshot(page)).drive.player.speed === 0, 'the brake to park the car');
+      const stopped = { ...neutral, brake: true };
+      for (const direction of [-1, 1]) {
+        const key = direction < 0 ? 'left' : 'right';
+        const finger = { x: direction < 0 ? 4 : width - 4, y: height - 8, id: 2 };
+        const expected = { ...stopped, [key]: true, steering: direction };
+        const downHeading = (await snapshot(page)).drive.player.heading;
+        await contact(page, 'touchStart', [finger]);
+        const pressed = await snapshot(page);
+        assert.deepEqual(pressed.input, expected);
+        verifySteeringCues(pressed, direction < 0, direction > 0);
+        const across = { ...finger, x: width - finger.x, y: Math.floor(height / 2) };
+        await moveContacts(page, across);
+        assert.deepEqual((await snapshot(page)).input, expected, 'moving across the screen keeps the original side');
+        await poll(async () => {
+          const active = await snapshot(page);
+          return direction * headingDelta(active.drive.player.heading, downHeading) >= .10;
+        }, `the held ${key} side to rotate the car`);
+        await contact(page, 'touchEnd', [across]);
+        const released = await snapshot(page);
+        assert.deepEqual(released.input, stopped);
+        verifySteeringCues(released);
+      }
+      await releaseBrake();
+      assert.deepEqual((await snapshot(page)).input, neutral);
+      const pause = { ...await page.center('drive:pause'), id: 1 };
+      await contact(page, 'touchStart', [pause]);
+      assert.deepEqual((await snapshot(page)).input, neutral);
+      await contact(page, 'touchEnd', [pause]);
+      const paused = await phase(page, 'pause');
+      assert.deepEqual(paused.input, neutral);
+      assert.equal(control(paused, 'drive:left-zone'), undefined);
+      assert.equal(control(paused, 'drive:right-zone'), undefined);
+      assert.equal(control(paused, 'drive:brake'), undefined);
     });
   });
 }
@@ -1191,18 +1317,18 @@ for (const [width, height] of [[390, 600], [320, 568]]) {
       assert.equal(await page.read(() => getSelection().toString()), '');
       await shot(page, `mobile-${width}-long-brake-hold`);
 
-      const stick = await holdPoint(page, 'steer', 2);
-      await contact(page, 'touchStart', [stick]);
-      await moveContacts(page, { ...stick, x: stick.x + 23 });
+      const finger = await holdPoint(page, 'right-zone', 2);
+      await contact(page, 'touchStart', [finger]);
       view = await poll(async () => {
         const scene = await snapshot(page);
-        return scene.input.brake && scene.input.touchSteering && headingDelta(scene.drive.player.heading, stopped.heading) > .09 && scene;
+        return scene.input.brake && scene.input.steering === 1 && !scene.input.touchSteering &&
+          headingDelta(scene.drive.player.heading, stopped.heading) > .09 && scene;
       }, 'the second finger to pivot the nose right while keeping the brake held');
       assert.deepEqual([view.drive.player.x, view.drive.player.y, view.drive.player.speed], [stopped.x, stopped.y, 0]);
 
       if (width === 320) await contact(page, 'touchCancel');
       else {
-        await contact(page, 'touchEnd', [stick]);
+        await contact(page, 'touchEnd', [finger]);
         assert.deepEqual((await snapshot(page)).input, { ...neutral, brake: true });
         await contact(page, 'touchEnd', [brake]);
       }
@@ -1212,170 +1338,65 @@ for (const [width, height] of [[390, 600], [320, 568]]) {
       }, 'normal forward acceleration after release');
       view = await snapshot(page);
       assert.deepEqual(view.input, neutral);
-      verifyCenteredStick(view);
+      verifySteeringCues(view);
     });
   });
 }
 
-test('390×600 pad turns progressively through light, middle and full pulls', { timeout: 24000 }, async t => {
-  await inBrowser('mobile-proportional-steering', { width: 390, height: 600, mobile: true }, async page => {
-    await openMission(page, 'C1-01');
-    await start(page);
-    const brake = await holdPoint(page, 'brake', 1);
-    const stick = await holdPoint(page, 'steer', 2);
-    await contact(page, 'touchStart', [brake]);
-    await poll(async () => {
-      const view = await snapshot(page);
-      return view.input.brake && view.drive.player.speed === 0;
-    }, 'brake to stop the car so that all steering samples start at the same pace');
-    await contact(page, 'touchStart', [stick]);
-
-    async function measureTurn(dx, dy = 0) {
-      await moveContacts(page, { ...stick, x: stick.x + dx, y: stick.y + dy });
-      const sample = await page.read(async () => {
-        const first = window.__getawayScene();
-        const start = performance.now();
-        const end = await new Promise(resolve => {
-          function frame(time) {
-            if (time - start >= 240) resolve(time);
-            else requestAnimationFrame(frame);
-          }
-          requestAnimationFrame(frame);
-        });
-        const last = window.__getawayScene();
-        return { startHeading: first.drive.player.heading, endHeading: last.drive.player.heading,
-          seconds: (end - start) / 1000, view: last };
-      });
-      assert.equal(sample.view.drive.player.speed, 0);
-      assert.equal(sample.view.input.brake, true);
-      return { rate: headingDelta(sample.endHeading, sample.startHeading) / sample.seconds, view: sample.view };
-    }
-
-    const light = await measureTurn(12);
-    await shot(page, 'mobile-390-controls-slight');
-    const middle = await measureTurn(22);
-    const edge = await measureTurn(47);
-    const lightRatio = light.rate / edge.rate;
-    const middleRatio = middle.rate / edge.rate;
-    t.diagnostic(`Measured light / middle / edge yaw rates: ${[light.rate, middle.rate, edge.rate].map(value => value.toFixed(3)).join(' / ')} rad/s`);
-    assert.ok(edge.rate > .35 && lightRatio > .035 && lightRatio < .25,
-      `Light steering should turn at a small fraction of full rate, observed ${lightRatio}`);
-    assert.ok(middleRatio > .30 && middleRatio < .75, `Middle steering rate ratio was ${middleRatio}`);
-    assert.ok(light.view.input.steering > 0 && light.view.input.steering < .25);
-    assert.ok(middle.view.input.steering > .3 && middle.view.input.steering < .75);
-    assert.equal(edge.view.input.steering, 1);
-
-    const vertical = await measureTurn(0, -67);
-    assert.ok(Math.abs(vertical.rate) < .001);
-    assert.equal(vertical.view.input.steering, 0);
-    const pad = control(vertical.view, 'drive:steer').bounds;
-    verifyCenteredStick(vertical.view);
-    const diagonal = await measureTurn(22, -70);
-    assert.ok(Math.abs(diagonal.view.input.steering - middle.view.input.steering) < 1e-6);
-    assert.ok(Math.abs(diagonal.rate / middle.rate - 1) < .22);
-    const diagonalThumb = steeringOffset(diagonal.view);
-    assert.ok(Math.abs(diagonalThumb.x - 22) < 1 && Math.abs(diagonalThumb.y) < 1);
-    const inside = await measureTurn(4);
-    assert.ok(Math.abs(inside.rate) < .001);
-    assert.equal(inside.view.input.steering, 0);
-
-    await contact(page, 'touchEnd', [stick]);
-    const outside = { id: stick.id, x: pad.x - 3, y: stick.y };
-    await contact(page, 'touchStart', [outside]);
-    await moveContacts(page, { ...stick, x: stick.x + 30 });
-    assert.deepEqual((await snapshot(page)).input, { ...neutral, brake: true });
-    await contact(page, 'touchEnd');
-  });
-});
-
-test('390×600 touch steering crosses neutral and releases independently of the brake', { timeout: 26000 }, async () => {
+test('390×600 opposite screen holds cancel and release independently of the brake', { timeout: 23000 }, async () => {
   await inBrowser('mobile-controls', { width: 390, height: 600, mobile: true }, async page => {
-    assert.equal(await page.read(() => navigator.maxTouchPoints), 2);
+    await page.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 3 });
     await openMission(page, 'C1-01');
-    await shot(page, 'mobile-390-briefing');
     const idle = await start(page);
     verifyTouchControls(idle);
-    verifyCenteredStick(idle);
+    verifySteeringCues(idle);
     assert.equal(object(idle, 'held:brake').visible, false);
-    await shot(page, 'mobile-390-controls-neutral');
     const brake = await holdPoint(page, 'brake', 1);
-    const stick = await holdPoint(page, 'steer', 2);
-    const right = { ...stick, x: stick.x + 48 };
-    const left = { ...stick, x: stick.x - 47 };
+    const right = await holdPoint(page, 'right-zone', 2);
+    const left = await holdPoint(page, 'left-zone', 3);
+    const parked = { ...neutral, brake: true };
     await contact(page, 'touchStart', [brake]);
-    const stopped = await poll(async () => {
-      const view = await snapshot(page);
-      return view.input.brake && view.drive.player.speed === 0 && view.drive.player;
-    }, 'the touch brake to bring the car to a full stop');
-    assert.equal(object(await snapshot(page), 'held:brake').visible, true);
-    await delay(250);
-    assert.deepEqual((await snapshot(page)).drive.player, stopped);
-    await contact(page, 'touchStart', [stick]);
-    await moveContacts(page, { ...stick, x: stick.x + 4 });
-    let view = await snapshot(page);
-    assert.deepEqual(view.input, { ...neutral, brake: true });
-    assert.ok(steeringOffset(view).x > 2 && steeringOffset(view).x < 6, 'The thumb moves inside the dead zone');
-    await contact(page, 'touchMove', [right]);
-    await poll(async () => {
-      const view = await snapshot(page);
-      return view.input.brake && view.input.right && headingDelta(view.drive.player.heading, stopped.heading) > .25;
-    }, 'the braked car to turn right on a full drag');
-    view = await snapshot(page);
-    assert.ok(steeringOffset(view).x > 30 && steeringOffset(view).x < right.x - stick.x);
+    await poll(async () => (await snapshot(page)).drive.player.speed === 0, 'the touch brake to bring the car to a full stop');
+    await contact(page, 'touchStart', [right]);
+    await poll(async () => object(await snapshot(page), 'held:right').visible, 'right-side held feedback');
+    assert.deepEqual((await snapshot(page)).input, { ...parked, right: true, steering: 1 });
     await shot(page, 'mobile-390-controls-steering-and-brake');
 
-    await moveContacts(page, stick);
-    view = await snapshot(page);
-    assert.deepEqual(view.input, { ...neutral, brake: true });
-    verifyCenteredStick(view);
-    const centeredHeading = view.drive.player.heading;
-    await contact(page, 'touchMove', [left]);
-    await poll(async () => {
-      const view = await snapshot(page);
-      return view.input.brake && view.input.left && !view.input.right && steeringOffset(view).x < -25 &&
-        headingDelta(view.drive.player.heading, centeredHeading) < -.20;
-    }, 'the same finger to reverse steering through the center');
+    await contact(page, 'touchStart', [left]);
+    const combined = await snapshot(page);
+    assert.deepEqual(combined.input, { ...parked, left: true, right: true });
+    verifySteeringCues(combined, true, true);
+    assert.equal(object(combined, 'held:brake').visible, true);
+    await settle(page);
+    const { heading, x, y } = combined.drive.player;
+    const stationary = (await snapshot(page)).drive.player;
+    assert.deepEqual([stationary.heading, stationary.x, stationary.y, stationary.speed], [heading, x, y, 0],
+      'opposite contacts hold the heading and position');
+    await shot(page, 'mobile-390-controls-three-contacts');
 
-    await contact(page, 'touchEnd', [left]);
-    view = await snapshot(page);
-    assert.deepEqual(view.input, { ...neutral, brake: true });
-    assert.equal(object(view, 'held:brake').visible, true);
-    verifyCenteredStick(view);
-    await contact(page, 'touchStart', [stick]);
-    await moveContacts(page, right);
-    await contact(page, 'touchEnd', [brake]);
-    view = await snapshot(page);
-    assert.deepEqual(view.input, { ...neutral, right: true, steering: 1, touchSteering: true });
-    assert.equal(object(view, 'held:brake').visible, false);
-    assert.ok(steeringOffset(view).x > 30);
-
-    const otherStick = { ...left, id: 1 };
-    await contact(page, 'touchStart', [otherStick]);
-    await moveContacts(page, { ...otherStick, x: otherStick.x - 8 });
-    assert.deepEqual((await snapshot(page)).input, { ...neutral, right: true, steering: 1, touchSteering: true });
     await contact(page, 'touchEnd', [right]);
-    await moveContacts(page, { ...otherStick, x: otherStick.x + 70 });
-    view = await snapshot(page);
-    assert.deepEqual(view.input, neutral, 'A second touch must not take over the stick after its owner lifts');
-    verifyCenteredStick(view);
-    await contact(page, 'touchEnd');
-
-    const otherBrake = { ...brake, id: 2, x: brake.x + 9 };
-    await contact(page, 'touchStart', [brake, otherBrake]);
-    assert.deepEqual((await snapshot(page)).input, { ...neutral, brake: true });
+    const leftOnly = { ...neutral, left: true, steering: -1 };
+    assert.deepEqual((await snapshot(page)).input, { ...leftOnly, brake: true });
+    verifySteeringCues(await snapshot(page), true, false);
     await contact(page, 'touchEnd', [brake]);
-    assert.deepEqual((await snapshot(page)).input, neutral, 'A second touch must not keep the brake held');
-    await contact(page, 'touchEnd');
+    assert.deepEqual((await snapshot(page)).input, leftOnly);
+    assert.equal(object(await snapshot(page), 'held:brake').visible, false);
+    await contact(page, 'touchStart', [right]);
+    assert.deepEqual((await snapshot(page)).input, { ...neutral, left: true, right: true });
+    await contact(page, 'touchEnd', [left]);
+    assert.deepEqual((await snapshot(page)).input, { ...neutral, right: true, steering: 1 });
 
-    await contact(page, 'touchStart', [brake, stick]);
-    await moveContacts(page, right);
-    assert.deepEqual((await snapshot(page)).input, { ...neutral, brake: true, right: true, steering: 1, touchSteering: true });
+    const sameSide = { ...right, id: 3, y: right.y + 40 };
+    await contact(page, 'touchStart', [sameSide]);
+    await contact(page, 'touchEnd', [right]);
+    assert.deepEqual((await snapshot(page)).input, { ...neutral, right: true, steering: 1 });
+    await contact(page, 'touchStart', [brake]);
     await contact(page, 'touchCancel');
-    view = await snapshot(page);
-    assert.deepEqual(view.input, neutral);
-    assert.equal(object(view, 'held:brake').visible, false);
-    verifyCenteredStick(view);
-    const released = view.drive.player;
+    const canceled = await snapshot(page);
+    assert.deepEqual(canceled.input, neutral);
+    verifySteeringCues(canceled);
+    assert.equal(object(canceled, 'held:brake').visible, false);
+    const released = canceled.drive.player;
     await poll(async () => {
       const player = (await snapshot(page)).drive?.player;
       return player && Math.hypot(player.x - released.x, player.y - released.y) > 4;
@@ -1390,31 +1411,36 @@ test('Mobile driving releases captured controls on lost capture, pause, resize, 
 
     async function engage(observeSteer = false) {
       const brake = await holdPoint(page, 'brake', 1);
-      const stick = await holdPoint(page, 'steer', 2);
-      const right = { ...stick, x: stick.x + 43 };
+      const right = await holdPoint(page, 'right-zone', 2);
       await contact(page, 'touchStart', [brake]);
       if (observeSteer) await page.read(() => {
         const canvas = document.querySelector('canvas');
         const observed = window.steerCapture = {};
         canvas.addEventListener('pointerdown', event => { observed.id = event.pointerId; }, { once: true });
+        canvas.addEventListener('gotpointercapture', event => {
+          if (event.pointerId === observed.id) observed.got = event.isTrusted;
+        });
         canvas.addEventListener('lostpointercapture', event => {
           if (event.pointerId === observed.id) observed.lost = event.isTrusted;
         });
       });
-      await contact(page, 'touchStart', [stick]);
-      await moveContacts(page, right);
-      assert.deepEqual((await snapshot(page)).input, { ...neutral, brake: true, right: true, steering: 1, touchSteering: true });
-      return { brake, stick, right };
+      await contact(page, 'touchStart', [right]);
+      if (observeSteer) {
+        await moveContacts(page, { ...right, x: right.x + 5 });
+        assert.equal(await page.read(() => window.steerCapture.got), true);
+      }
+      assert.deepEqual((await snapshot(page)).input, { ...neutral, brake: true, right: true, steering: 1 });
+      return { brake, right };
     }
 
     function verifyReset(view) {
       assert.deepEqual(view.input, neutral);
-      verifyCenteredStick(view);
+      verifySteeringCues(view);
       assert.equal(object(view, 'held:brake').visible, false);
     }
 
-    async function verifyLift({ brake, stick, right }) {
-      await moveContacts(page, { ...brake, x: brake.x + 8 }, { ...right, x: stick.x - 26 });
+    async function verifyLift({ brake, right }) {
+      await moveContacts(page, { ...brake, x: brake.x + 8 }, { ...right, x: right.x - 130 });
       verifyReset(await snapshot(page));
       await contact(page, 'touchEnd');
       verifyReset(await snapshot(page));
@@ -1432,7 +1458,7 @@ test('Mobile driving releases captured controls on lost capture, pause, resize, 
     assert.equal(await page.read(() => window.steerCapture.lost), true);
     let view = await snapshot(page);
     assert.deepEqual(view.input, { ...neutral, brake: true });
-    verifyCenteredStick(view);
+    verifySteeringCues(view);
     await contact(page, 'touchEnd');
     verifyReset(await snapshot(page));
 
@@ -1440,7 +1466,7 @@ test('Mobile driving releases captured controls on lost capture, pause, resize, 
     await page.press('Escape');
     view = await phase(page, 'pause');
     assert.deepEqual(view.input, neutral);
-    assert.equal(object(view, 'drive:steer'), undefined);
+    assert.equal(object(view, 'drive:right-zone'), undefined);
     assert.equal(object(view, 'drive:brake'), undefined);
     await page.press('Escape');
     verifyReset(await phase(page, 'driving'));
@@ -1472,13 +1498,13 @@ test('Mobile driving releases captured controls on lost capture, pause, resize, 
   });
 });
 
-test('Wider touch-capable driving offers the pad and brake and keeps keyboard input available', { timeout: 18000 }, async () => {
+test('Wider touch-capable driving offers screen sides and keeps keyboard input available', { timeout: 18000 }, async () => {
   await inBrowser('wide-touch-controls', { width: 900, height: 640 }, async page => {
     await openMission(page, 'C1-01');
     const desktop = await start(page);
     for (const id of ['drive:left', 'drive:brake', 'drive:right']) assert.ok(control(desktop, id).interactive);
     assert.ok(object(desktop, 'drive-help').visible);
-    assert.equal(control(desktop, 'drive:steer'), undefined);
+    assert.equal(control(desktop, 'drive:left-zone'), undefined);
     const existingBrake = await page.center('drive:brake');
     await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...existingBrake, button: 'left', buttons: 1 });
     assert.deepEqual((await snapshot(page)).input, { ...neutral, brake: true });
@@ -1489,17 +1515,19 @@ test('Wider touch-capable driving offers the pad and brake and keeps keyboard in
     await page.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 2 });
     const hybrid = await poll(async () => {
       const view = await snapshot(page);
-      return view.width === 900 && control(view, 'drive:steer') && view;
+      return view.width === 900 && control(view, 'drive:left-zone') && view;
     }, 'the same wide canvas to expose touch controls');
     verifyTouchControls(hybrid);
-    const stick = await holdPoint(page, 'steer', 1);
+    const finger = await holdPoint(page, 'left-zone', 1);
+    await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: finger.x, y: finger.y, button: 'left', buttons: 1 });
+    assert.deepEqual((await snapshot(page)).input, neutral);
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: finger.x, y: finger.y, button: 'left' });
     await page.key('ArrowDown', 'rawKeyDown');
-    await contact(page, 'touchStart', [stick]);
-    await moveContacts(page, { ...stick, x: stick.x - 23 });
+    await contact(page, 'touchStart', [finger]);
     const touch = (await snapshot(page)).input;
-    assert.ok(touch.left && touch.brake && touch.touchSteering && touch.steering > -.43 && touch.steering < -.34);
+    assert.deepEqual(touch, { ...neutral, brake: true, left: true, steering: -1 });
     await page.key('ArrowRight', 'rawKeyDown');
-    assert.deepEqual((await snapshot(page)).input, { ...neutral, brake: true, right: true, steering: 1 });
+    assert.deepEqual((await snapshot(page)).input, { ...neutral, brake: true, left: true, right: true });
     await page.key('ArrowLeft', 'rawKeyDown');
     assert.deepEqual((await snapshot(page)).input, { ...neutral, brake: true, left: true, right: true });
     await page.key('ArrowRight', 'keyUp');
@@ -1523,7 +1551,7 @@ for (const [width, height] of [[390, 600], [320, 568]]) {
         const houseMarker = opener === house;
         const preview = await openMission(page, id);
         assert.equal(Boolean(object(preview, 'teaching-inset')), id === 'C1-01');
-        assert.equal(object(preview, 'drive:steer'), undefined);
+        assert.equal(object(preview, 'drive:left-zone'), undefined);
         if (id === 'C1-01') {
           verifyOpeningArt(preview);
           await shot(page, `mobile-${width}-briefing`);
@@ -1569,7 +1597,7 @@ for (const [width, height] of [[390, 600], [320, 568]]) {
           if (id === 'C1-01') await shot(page, `mobile-${width}-${id.toLowerCase()}-drive`);
         }
         const success = houseMarker ? await clearHouseMarker(page, opener, `mobile-${width}`, true) : await phase(page, 'success');
-        assert.equal(object(success, 'drive:steer'), undefined);
+        assert.equal(object(success, 'drive:right-zone'), undefined);
         assert.equal(object(success, 'drive:brake'), undefined);
         if (id === 'C1-01') {
           verifyMainSuccess(success);
@@ -1677,17 +1705,15 @@ test('an opening drive meets the visible closure and the seawall on separate run
   });
 });
 
-for (const [width, height, target, direction, pull, wait] of [
-  [320, 568, 0, -1, 20, 450], [320, 568, .22, 1, 25, 0],
-  [320, 568, .22, -1, 155, 0], [320, 568, 0, 1, 155, 0],
-  [390, 600, 0, 1, 20, 450], [390, 600, -.22, -1, 25, 0],
-  [390, 600, -.22, 1, 155, 0], [390, 600, 0, -1, 155, 0],
-  [1200, 800, .22, -1, 0, 0], [1200, 800, -.22, 1, 0, 250],
+for (const [width, height, target, direction, wait, approach = 1] of [
+  [320, 568, 0, -1, 450], [320, 568, .22, 1, 0, -1],
+  [320, 568, .22, -1, 0], [320, 568, 0, 1, 0],
+  [390, 600, 0, 1, 450], [390, 600, -.22, -1, 0],
+  [390, 600, -.22, 1, 0], [390, 600, 0, -1, 0],
+  [1200, 800, .22, -1, 0], [1200, 800, -.22, 1, 250],
 ]) {
-  const mobile = pull > 0;
-  const mode = !mobile ? 'keyboard' : pull < 100 ? `${pull}px` : 'full';
-  // The reverse frontage lets both moderate steering directions turn toward the north corner.
-  const approach = mode.endsWith('px') && direction > 0 ? -1 : 1;
+  const mobile = width < 680;
+  const mode = mobile ? 'screen-side' : 'keyboard';
   const name = `facade-${width}-${target ? 'corner' : 'frontal'}-${direction < 0 ? 'left' : 'right'}-${mode}`;
   test(`${name} steers away with the brake released`, { timeout: 16000 }, async t => {
     await inBrowser(name, { width, height, mobile }, async page => {
@@ -1706,10 +1732,9 @@ for (const [width, height, target, direction, pull, wait] of [
       assert.ok(bodyFits(lane, hatchback, impact.drive.player));
       let lift;
       if (mobile) {
-        const finger = await holdPoint(page, 'steer', 3);
+        const finger = await holdPoint(page, direction < 0 ? 'left-zone' : 'right-zone', 3);
         await contact(page, 'touchStart', [finger]);
-        await moveContacts(page, { ...finger, x: finger.x + direction * pull });
-        lift = () => contact(page, 'touchEnd');
+        lift = () => contact(page, 'touchEnd', [finger]);
       } else {
         const key = direction < 0 ? 'ArrowLeft' : 'ArrowRight';
         await page.key(key, 'rawKeyDown');
@@ -1724,9 +1749,7 @@ for (const [width, height, target, direction, pull, wait] of [
           assert.equal(view.input.brake, false);
           assert.equal(view.drive.damage, damagedCondition);
           assert.ok(bodyFits(lane, hatchback, view.drive.player));
-          const steering = view.input.steering * direction;
-          if (mode.endsWith('px')) assert.ok(steering >= .28 && steering <= .75, `moderate pad output ${steering}`);
-          else assert.equal(steering, 1);
+          assert.deepEqual(view.input, { ...neutral, [direction < 0 ? 'left' : 'right']: true, steering: direction });
           return approach * (wallX - view.drive.player.x) >= 8 && view.drive.player.speed >= 35 && view;
         }, 'the car to pull eight units clear under its own power', 4800);
       } finally {
@@ -2565,6 +2588,21 @@ test('Authored loading errors stay in Pixi and the keyboard fixture action survi
     assert.deepEqual(await page.read(() => [...document.body.children].map(node => node.tagName)), ['CANVAS']);
     assert.equal(await page.read(() => new URLSearchParams(location.search).has('fixture')), false);
     await shot(page, 'pixi-loading-error');
+    const point = { x: 90, y: 538, button: 'left', clickCount: 1 };
+    const sample = { kind: 'shift', x: 25, y: 525, width: 238, height: 30, dy: 0 };
+    const idle = await page.pixels();
+    await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...point });
+    await settle(page);
+    assert.equal(await page.read(() => location.search.includes('fixture')), false);
+    const held = await page.pixels();
+    const tint = await pixelSamples(page, idle, { ...sample, next: held.toString('base64') });
+    assert.ok(tint.mean > 1 && tint.mismatch > .08);
+    await writeFile(join(evidence, 'fixture-error-pointer-held.png'), held);
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...point, y: 400 });
+    await settle(page);
+    assert.equal(await page.read(() => location.search.includes('fixture')), false);
+    const released = await pixelSamples(page, idle, { ...sample, next: (await page.pixels()).toString('base64') });
+    assert.equal(released.mismatch, 0);
     await page.press('ArrowDown');
     await page.press('Tab');
     await page.send('Emulation.setDeviceMetricsOverride', {

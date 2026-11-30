@@ -12,25 +12,48 @@ const menus = new Set(['home', 'garage', 'shop', 'daily']);
 const dialogs = new Set(['briefing', 'pause', 'success', 'failure', 'bonus-briefing']);
 const escapeAction = { driving: 'pause', pause: 'resume', briefing: 'home', 'bonus-briefing': 'cancel-bonus', failure: 'home', garage: 'home' };
 const statusInput = new WeakMap();
-const steeringDeadZone = 7;
-const touchDeadZone = 9;
 
-function pulledSteering(x, travel, touch) {
-  const deadZone = touch ? touchDeadZone : steeringDeadZone;
-  const horizontal = Math.abs(x) - deadZone;
-  let magnitude = clamp(horizontal / (travel - deadZone), 0, 1);
-  if (1 - magnitude < 1e-9) magnitude = 1;
-  if (touch) magnitude *= .70 + .30 * magnitude;
-  return x < 0 && magnitude > 0 ? -magnitude : magnitude;
-}
+function pointerPresses(refresh) {
+  const held = new Map();
 
-function updateSteering(hold, pointerX) {
-  const { originX, travel } = hold;
-  const x = clamp(pointerX - originX, -travel, travel);
-  if (hold.offset.x === x) return false;
-  const { touch } = hold.offset;
-  hold.offset = { x, steering: pulledSteering(x, travel, touch), touch };
-  return true;
+  function release(id) {
+    const press = held.get(id);
+    if (!press) return;
+    held.delete(id);
+    if (![...held.values()].some(other => other.control === press.control)) press.control.setPressed(false);
+    refresh();
+  }
+
+  function clearHeld() {
+    for (const { control } of held.values()) control.setPressed(false);
+    if (held.size) {
+      held.clear();
+      refresh();
+    }
+  }
+
+  return {
+    bind(control, swipeThreshold = Infinity) {
+      control.node.on('pointerdown', event => {
+        if (event.button !== 0 || held.has(event.pointerId)) return;
+        held.set(event.pointerId, { control, y: event.global.y, swipeThreshold });
+        control.setPressed(true);
+        refresh();
+      });
+      control.node.on('pointerupoutside', event => release(event.pointerId));
+    },
+    move(event) {
+      const press = held.get(event.pointerId);
+      if (!press) return;
+      const { node } = press.control;
+      const local = node.toLocal(event.global);
+      if (Math.abs(event.global.y - press.y) >= press.swipeThreshold || !node.hitArea.contains(local.x, local.y)) {
+        release(event.pointerId);
+      }
+    },
+    release,
+    clearHeld,
+  };
 }
 
 export function statusScene(app, title, detail, fixtureLink) {
@@ -50,7 +73,7 @@ export function statusScene(app, title, detail, fixtureLink) {
     const x = 18;
     const y = height - 83;
     const w = Math.min(252, width - 36);
-    const { node } = button(app.stage, [], {
+    const control = button(app.stage, [], {
       id: 'open-fixture', name: 'Open engineering fixture', caption: 'Open engineering fixture',
       primary: 'aqua', x, y, w, h: 44,
     });
@@ -66,7 +89,15 @@ export function statusScene(app, title, detail, fixtureLink) {
       app.render();
     }
     const open = () => location.assign('?fixture=1');
-    node.on('pointertap', open);
+    const presses = pointerPresses(() => app.render());
+    presses.bind(control);
+    control.node.on('globalpointermove', presses.move);
+    control.node.on('pointertap', open);
+    app.canvas.addEventListener('pointerdown', () => { if (state.focused) showFocus(false); }, { ...options, capture: true });
+    app.canvas.addEventListener('pointerleave', event => presses.release(event.pointerId), options);
+    for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+      window.addEventListener(name, event => presses.release(event.pointerId), { ...options, capture: true });
+    }
     app.canvas.addEventListener('keydown', event => {
       if (event.code === 'Tab' && !state.focused) {
         event.preventDefault();
@@ -76,7 +107,10 @@ export function statusScene(app, title, detail, fixtureLink) {
         if (!event.repeat) open();
       }
     }, options);
-    app.canvas.addEventListener('blur', () => showFocus(false), options);
+    app.canvas.addEventListener('blur', () => {
+      presses.clearHeld();
+      showFocus(false);
+    }, options);
     if (!previous) app.canvas.focus({ preventScroll: true });
   }
   app.render();
@@ -89,6 +123,7 @@ export function gameUI(app, content, textures, game, effects) {
   const scroll = { offset: 0, min: null, max: null };
   const swipe = new Set();
   const drivingPointers = new Map();
+  const presses = pointerPresses(effects.invalidate);
   let drag;
   let previous;
   let lastMission;
@@ -98,6 +133,7 @@ export function gameUI(app, content, textures, game, effects) {
   let controls;
   let focus = null;
   let focusRing;
+  let keyboardFocus = false;
   let vehicleOpen = false;
   let garageSelection = newGarageSelection();
   let notice = '';
@@ -143,14 +179,23 @@ export function gameUI(app, content, textures, game, effects) {
 
   function drawFocus() {
     focusRing.clear();
-    if (document.activeElement !== canvas) return;
+    focusRing.visible = false;
+    if (!keyboardFocus || document.activeElement !== canvas) return;
     const control = controls.find(item => item.id === focus);
     if (!control?.node.visible) return;
     const area = control.node.hitArea;
     const start = control.node.toGlobal({ x: 0, y: 0 });
     const end = control.node.toGlobal({ x: area.width, y: area.height });
+    focusRing.visible = true;
     focusRing.roundRect(start.x - 2.5, start.y - 2.5, end.x - start.x + 5, end.y - start.y + 5, 10)
       .stroke({ color: colors.aqua, width: 2.5 });
+  }
+
+  function focusModality(keyboard) {
+    if (keyboardFocus === keyboard) return;
+    keyboardFocus = keyboard;
+    if (focusRing) drawFocus();
+    effects.invalidate();
   }
 
   function focusOn(id, reveal = false) {
@@ -186,22 +231,18 @@ export function gameUI(app, content, textures, game, effects) {
       node.eventMode = 'none';
       return;
     }
-    if (control.drive || control.steeringTravel) {
-      const kind = control.drive ?? 'steer';
+    if (control.drive) {
       node.on('pointerdown', e => {
-        if (e.button !== 0 || state.phase !== 'driving' || drivingPointers.has(kind)) return;
+        if (e.button !== 0 || state.phase !== 'driving' || drivingPointers.has(e.pointerId)) return;
+        if (control.touchOnly && e.pointerType !== 'touch') return;
         focusCanvas();
-        const hold = { id: e.pointerId, direction: control.drive };
-        if (control.steeringTravel) {
-          hold.originX = e.global.x;
-          hold.travel = control.steeringTravel;
-          hold.offset = { x: 0, steering: 0, touch: e.pointerType === 'touch' };
-        }
         effects.capture(e.pointerId);
-        drivingPointers.set(kind, hold);
+        drivingPointers.set(e.pointerId, control.drive);
         draw(effects.input());
       });
     } else if (control.action || control.enter) {
+      const swipeThreshold = map && control.action === 'open' ? 7 : state.phase === 'garage' && control.reveal ? 8 : Infinity;
+      presses.bind(control, swipeThreshold);
       node.on('pointertap', e => {
         if (e.button !== 0 || swipe.delete(e.pointerId)) return;
         focusCanvas();
@@ -226,6 +267,7 @@ export function gameUI(app, content, textures, game, effects) {
       wasCleared ||= run.firstClear;
     }
     if (phase !== previous && phase !== 'briefing') vehicleOpen = false;
+    presses.clearHeld();
     clear(stage);
     stage.eventMode = locked ? 'none' : 'static';
     stage.hitArea = new Rectangle(0, 0, size.width, size.height);
@@ -305,19 +347,20 @@ export function gameUI(app, content, textures, game, effects) {
     if (focus) focusOn(focus, !preserve || !map);
     previous = phase;
     if (phase === 'driving' || dialogs.has(phase)) focusCanvas();
+    drawFocus();
     draw(effects.input());
     // Commit the new screen before subsequent pointer events can hit it.
     effects.present();
   }
 
   function draw(input) {
-    driveView?.draw(input, drivingPointers.get('steer')?.offset);
+    driveView?.draw(input);
     effects.invalidate();
   }
 
   function visibleControls() {
     return controls.filter(item => {
-      if (!item.enabled || item.steeringTravel) return false;
+      if (!item.enabled || item.touchOnly) return false;
       if (vehicleOpen) return item.role === 'option';
       return true;
     });
@@ -345,6 +388,7 @@ export function gameUI(app, content, textures, game, effects) {
     const control = enabled[current];
     if (code === 'Tab') {
       if (!enabled.length) return false;
+      focusModality(true);
       const change = event.shiftKey ? -1 : 1;
       const initial = event.shiftKey ? enabled.length - 1 : 0;
       if (!dialogs.has(state.phase) && current >= 0 && (current + change < 0 || current + change >= enabled.length)) {
@@ -356,11 +400,13 @@ export function gameUI(app, content, textures, game, effects) {
       return true;
     }
     if (vehicleOpen && ['ArrowUp', 'ArrowDown'].includes(code) && enabled.length) {
+      focusModality(true);
       const next = (current + (code === 'ArrowUp' ? -1 : 1) + enabled.length) % enabled.length;
       focusOn(enabled[next].id);
       return true;
     }
     if (control?.role === 'tab' && ['ArrowLeft', 'ArrowRight'].includes(code)) {
+      focusModality(true);
       const tabs = enabled.filter(item => item.role === 'tab');
       const i = tabs.indexOf(control);
       const tab = tabs[(i + (code === 'ArrowLeft' ? -1 : 1) + tabs.length) % tabs.length];
@@ -376,11 +422,13 @@ export function gameUI(app, content, textures, game, effects) {
         Home: scroll.min, End: scroll.max,
       };
       if (Object.hasOwn(destinations, code)) {
+        focusModality(true);
         scrollMapTo(destinations[code]);
         return true;
       }
     }
     if ((code === 'Space' || code === 'Enter') && control) {
+      focusModality(true);
       if (control.drive && state.phase === 'driving') effects.press(code, control.drive, repeat);
       else if (!repeat) activate(control);
       return true;
@@ -397,6 +445,7 @@ export function gameUI(app, content, textures, game, effects) {
     }
   });
   stage.on('globalpointermove', e => {
+    presses.move(e);
     if (!drag || drag.id !== e.pointerId) return;
     if (swipe.has(e.pointerId) || Math.abs(e.global.y - drag.start) >= 7) {
       swipe.add(e.pointerId);
@@ -406,29 +455,22 @@ export function gameUI(app, content, textures, game, effects) {
   });
 
   function release(id) {
+    presses.release(id);
     if (drag?.id === id) drag = undefined;
-    for (const [kind, hold] of drivingPointers) {
-      if (hold.id === id) return drivingPointers.delete(kind);
-    }
-    return false;
+    return drivingPointers.delete(id);
   }
 
-  canvas.addEventListener('pointermove', event => {
-    const hold = drivingPointers.get('steer');
-    if (!hold || hold.id !== event.pointerId) return;
-    const bounds = canvas.getBoundingClientRect();
-    if (!bounds.width) return;
-    const x = (event.clientX - bounds.left) * app.screen.width / bounds.width;
-    if (updateSteering(hold, x)) draw(effects.input());
-  });
   canvas.addEventListener('wheel', event => {
     if (!map || event.ctrlKey) return;
     event.preventDefault();
     const multiplier = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? app.screen.height : 1;
     scrollMapTo(scroll.offset + event.deltaY * multiplier);
   }, { passive: false });
+  canvas.addEventListener('pointerdown', () => focusModality(false), { capture: true });
+  canvas.addEventListener('pointerleave', event => presses.release(event.pointerId));
   canvas.addEventListener('focus', () => { if (focusRing) drawFocus(); effects.invalidate(); });
   canvas.addEventListener('blur', () => {
+    presses.clearHeld();
     driveView?.presented?.();
     if (focusRing) drawFocus();
     effects.invalidate();
@@ -436,13 +478,8 @@ export function gameUI(app, content, textures, game, effects) {
 
   return {
     show, draw, key, release, holdingLoss, advanceLoss, suspendLoss, presented,
-    steeringInput: () => drivingPointers.get('steer')?.offset,
-    *heldDirections() {
-      for (const { direction } of drivingPointers.values()) {
-        if (direction) yield direction;
-      }
-    },
-    cancel() { drag = undefined; swipe.clear(); drivingPointers.clear(); },
+    heldDirections: () => drivingPointers.values(),
+    cancel() { drag = undefined; swipe.clear(); drivingPointers.clear(); presses.clearHeld(); },
     notice(value) { notice = value; },
     observation: () => ({ controls, focus, scroll, modal: dialogs.has(state.phase) && !holdingLoss() ? state.phase : null }),
   };

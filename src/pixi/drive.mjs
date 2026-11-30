@@ -1,7 +1,5 @@
 import { button, clamp, colors, graphics, group, icon, panel, target, text } from './primitives.mjs';
-import { liveWorld } from './world-view.mjs';
-
-const touchControlHeight = 58;
+import { liveWorld, markerTints, primaryGuidance } from './world-view.mjs';
 
 function frameCounter(parent, width, top, touch, safeRight) {
   const height = touch ? 9 : 15;
@@ -36,12 +34,12 @@ function frameCounter(parent, width, top, touch, safeRight) {
   };
 }
 
-function hudBlock(root, label, x, y, w, h, tint, symbol) {
+function hudBlock(root, label, x, y, w, h, tint, symbol, headingLabel) {
   const box = group(root, `hud:${label}`, x, y);
   panel(box, 0, 0, w, h, 0x101c36, 0x507496, 9, .97).label = `hud-panel:${label}`;
   panel(box, 7, 8, 27, 26, 0x182d48, 0x395574, 7);
   icon(box, symbol, 20.5, 21, 16, tint);
-  text(box, label.toUpperCase(), 42, 5, { size: 9, color: tint, spacing: .5, weight: '800' });
+  text(box, label.toUpperCase(), 42, 5, { label: headingLabel, size: 9, color: tint, spacing: .5, weight: '800' });
   return box;
 }
 
@@ -54,11 +52,13 @@ function pedalPad(shape) {
 
 function showBrakePedal(pedal, width, height) {
   const center = width / 2;
-  const faceY = height / 2 - 6;
-  graphics(pedal).roundRect(center - 5, faceY + 12, 10, 13, 3)
+  const faceY = height / 2 - 8;
+  panel(pedal, 0, 0, width, height, 0x101c36, 0x7893a4, 12, .76);
+  graphics(pedal).roundRect(center - 5, faceY + 15, 10, 15, 3)
     .fill({ color: 0x081019, alpha: .86 });
   const face = group(pedal, 'brake-face', center, faceY);
   face.rotation = .15;
+  face.scale.set(1.28, 1.12);
   pedalPad(graphics(face)).fill({ color: 0x050e15, alpha: .72 }).y = 3;
   pedalPad(graphics(face)).fill({ color: 0x1c2c37, alpha: .91 })
     .stroke({ color: 0xa5b6c1, alpha: .76, width: 1.25 });
@@ -69,8 +69,8 @@ function showBrakePedal(pedal, width, height) {
     treads.roundRect(-12, y, 10, 4, 1.5).roundRect(2, y, 10, 4, 1.5);
   }
   treads.fill(0xffffff);
-  const caption = text(pedal, 'BRAKE', center, height - 5, {
-    size: 10, color: 0xffffff, center: true, spacing: 1.1, weight: '800',
+  const caption = text(pedal, 'BRAKE', center, height - 10, {
+    size: 11, color: 0xffffff, center: true, spacing: 1.1, weight: '800',
   });
   return held => {
     pressed.visible = held;
@@ -80,62 +80,42 @@ function showBrakePedal(pedal, width, height) {
   };
 }
 
-function showSteeringPad(base, width, height, travel) {
-  const center = width / 2;
-  const axis = height / 2;
-  panel(base, 0, 0, width, height, 0x0b1923, 0x7794a2, 12, .84).label = 'steer-pad';
-  const held = graphics(base, 'held:steer').roundRect(1, 1, width - 2, height - 2, 11)
-    .fill({ color: 0x1b5960, alpha: .25 }).stroke({ color: colors.aqua, alpha: .85, width: 1.5 });
-  panel(base, center - travel - 3, axis - 4, 2 * travel + 6, 8, 0x111f2c, 0x617985, 4);
-  graphics(base).moveTo(center, axis - 20).lineTo(center, axis + 20)
-    .stroke({ color: 0x8faebb, alpha: .8, width: 1.5 });
-  const left = icon(base, 'left', 13, axis, 21, 0xffffff);
-  const right = icon(base, 'right', width - 13, axis, 21, 0xffffff);
-
-  const thumb = group(base, 'steer-thumb', center, axis);
-  panel(thumb, -13, -12, 26, 26, 0x050e15, undefined, 7, .8);
-  const grip = panel(thumb, -13, -14, 26, 26, 0x334e5c, 0xacc4cb, 7);
-  const ribs = graphics(thumb);
-  for (const x of [-5, 0, 5]) ribs.roundRect(x - .9, -6, 1.8, 10, .9);
-  ribs.fill(0xb9d8d9);
-
-  return offset => {
-    const steering = offset?.steering ?? 0;
-    held.visible = Boolean(offset);
-    grip.tint = held.visible ? colors.aqua : 0xffffff;
-    left.tint = steering < 0 ? colors.aqua : colors.faded;
-    right.tint = steering > 0 ? colors.aqua : colors.faded;
-    thumb.x = center + (offset?.x ?? 0);
-  };
+function touchSteeringZones(parent, controls, width, height) {
+  const half = width / 2;
+  for (const [direction, x] of [['left', 0], ['right', half]]) {
+    const control = target(parent, controls, {
+      id: `drive:${direction}-zone`, name: `Hold screen side to steer ${direction}`,
+      drive: direction, x, y: 0, w: half, h: height,
+    });
+    control.touchOnly = true;
+    control.node.cursor = 'default';
+  }
 }
 
-function touchControls(parent, controls, width, bottom, safeArea) {
+function touchControls(parent, controls, width, bottom, height, safeArea) {
   const footer = group(parent, 'driving-controls');
-  const left = Math.max(12, safeArea.left + 8);
-  const right = Math.max(12, safeArea.right + 8);
-  const usable = width - left - right;
-  const pedalWidth = clamp(usable * .24, 70, 92);
-  const top = bottom - touchControlHeight;
+  const pedalWidth = clamp(width * .30, 108, 130);
+  const top = bottom - height;
   const { node: pedal } = target(footer, controls, {
-    id: 'drive:brake', name: 'Brake', drive: 'brake', x: left, y: top, w: pedalWidth, h: touchControlHeight,
+    id: 'drive:brake', name: 'Brake', drive: 'brake', x: (width - pedalWidth) / 2, y: top, w: pedalWidth, h: height,
   });
-  const drawBrake = showBrakePedal(pedal, pedalWidth, touchControlHeight);
-
-  const padWidth = clamp(usable * .39, 108, 154);
-  const travel = clamp(width * .135 - 16, 31, 39);
-  // Reserve a full drag past the right edge of the pad before the safe-area gutter.
-  // Both directions use the same throw, even for a grab at the very edge.
-  const steer = target(footer, controls, {
-    id: 'drive:steer', name: 'Slide left or right to steer', x: width - right - travel - padWidth,
-    y: top, w: padWidth, h: touchControlHeight,
+  const drawBrake = showBrakePedal(pedal, pedalWidth, height);
+  const cueX = [Math.max(40, safeArea.left + 23), width - Math.max(40, safeArea.right + 23)];
+  const cues = ['left', 'right'].map((direction, index) => {
+    const cue = group(footer, `steer-cue:${direction}`, cueX[index], top + height / 2);
+    cue.eventMode = 'none';
+    graphics(cue).circle(0, 0, 17).fill({ color: 0x101c36, alpha: .56 });
+    const active = graphics(cue, `held:${direction}`).circle(0, 0, 17)
+      .fill({ color: 0x1b5960, alpha: .8 }).stroke({ color: colors.aqua, alpha: .85, width: 1 });
+    const arrow = icon(cue, direction, 0, 0, 23, 0xffffff);
+    return { direction, active, arrow };
   });
-  steer.steeringTravel = travel;
-  steer.node.cursor = 'ew-resize';
-  const drawPad = showSteeringPad(steer.node, padWidth, touchControlHeight, travel);
-
-  return (held, offset) => {
+  return held => {
     drawBrake(held.brake);
-    drawPad(offset);
+    for (const { direction, active, arrow } of cues) {
+      active.visible = held[direction];
+      arrow.tint = held[direction] ? colors.aqua : colors.faded;
+    }
   };
 }
 
@@ -177,6 +157,7 @@ export function showDrive(parent, drive, { width, height }, controls, { touch, s
   const meterY = gutter + (compact ? row + gap : 0);
   const meterX = left + (compact ? 0 : objectiveW + gap);
   const keyY = height - 20 - 48;
+  const touchControlHeight = height < 450 ? 64 : 72;
   const touchBottom = height - Math.max(14, (safeArea?.bottom ?? 0) + 13);
   const footerTop = touch ? touchBottom - touchControlHeight : keyY - 23;
   const drawScene = liveWorld(world, drive, width, height, { hudBottom: meterY + row, footerTop }, Boolean(loss));
@@ -197,14 +178,20 @@ export function showDrive(parent, drive, { width, height }, controls, { touch, s
     } };
   }
 
-  const hud = group(parent, 'driving-hud');
   const targets = controls ?? [];
-  const objective = hudBlock(hud, 'Objective', left, gutter, objectiveW, row, colors.gold, 'destination');
-  const marker = objective.getChildByLabel('icon:destination');
-  const pickup = icon(objective, 'pickup', 20.5, 21, 16, colors.gold);
+  // Hit-tested behind the HUD and brake so those controls keep priority.
+  if (touch && controls) touchSteeringZones(parent, targets, width, height);
+  const hud = group(parent, 'driving-hud');
+  const objective = hudBlock(hud, 'Objective', left, gutter, objectiveW, row, markerTints.destination,
+    'destination', 'objective-heading');
+  const objectiveHeading = objective.getChildByLabel('objective-heading');
   const segmentObjective = drive.segment.objective;
-  const paint = segmentObjective.paintShop && icon(objective, 'garage', 20.5, 21, 16, 0xff91cc);
-  const takeover = segmentObjective.takeover && icon(objective, 'damage', 20.5, 21, 16, 0xbce4ff);
+  const objectiveIcons = {
+    destination: objective.getChildByLabel('icon:destination'),
+    pickup: icon(objective, 'pickup', 20.5, 21, 16, markerTints.pickup),
+    paint: segmentObjective.paintShop && icon(objective, 'garage', 20.5, 21, 16, markerTints.paint),
+    takeover: segmentObjective.takeover && icon(objective, 'damage', 20.5, 21, 16, markerTints.takeover),
+  };
   const objectiveText = text(objective, '', 42, 19, {
     size: compact ? 13 : 15, width: objectiveW - 48, label: 'objective-text',
   });
@@ -225,7 +212,7 @@ export function showDrive(parent, drive, { width, height }, controls, { touch, s
 
   let drawControls;
   if (touch && controls) {
-    drawControls = touchControls(parent, targets, width, touchBottom, safeArea);
+    drawControls = touchControls(parent, targets, width, touchBottom, touchControlHeight, safeArea);
   } else if (!touch) {
     drawControls = desktopControls(parent, targets, width, footerTop, keyY);
   }
@@ -233,21 +220,24 @@ export function showDrive(parent, drive, { width, height }, controls, { touch, s
   let lastDamage;
   let lastHeat;
   let lastObjective;
+  let lastGuidance;
   let lastIncident;
-  function draw(held, offset) {
+  function draw(held) {
     drawScene();
     const remaining = segmentObjective.pickups && segmentObjective.pickups.length - drive.collectedPickupIds.size;
-    const collecting = remaining === undefined ? Boolean(segmentObjective.pickup && !drive.pickedUp) : remaining > 0;
-    const painting = !collecting && Boolean(paint && !drive.paintVisited);
-    const taking = !collecting && !painting && Boolean(takeover && !drive.takeover);
-    marker.visible = !collecting && !painting && !taking;
-    pickup.visible = collecting;
-    if (paint) paint.visible = painting;
-    if (takeover) takeover.visible = taking;
+    const guidance = primaryGuidance(drive);
+    if (guidance !== lastGuidance) {
+      for (const [kind, glyph] of Object.entries(objectiveIcons)) {
+        if (glyph) glyph.visible = kind === guidance;
+      }
+      objectiveHeading.style.fill = markerTints[guidance];
+      objectiveText.style.fill = markerTints[guidance];
+      lastGuidance = guidance;
+    }
     let goal = 'Reach the marker';
-    if (collecting) goal = remaining === undefined ? 'Pick up the package' : `${remaining} package${remaining === 1 ? '' : 's'} left`;
-    else if (painting) goal = 'Visit the paint shop';
-    else if (taking) goal = 'Take the marked car';
+    if (guidance === 'pickup') goal = remaining === undefined ? 'Pick up the package' : `${remaining} package${remaining === 1 ? '' : 's'} left`;
+    else if (guidance === 'paint') goal = 'Visit the paint shop';
+    else if (guidance === 'takeover') goal = 'Take the marked car';
     else if (drive.segment.awardVehicleId) goal = 'Drive fully into the garage';
     if (goal !== lastObjective) {
       objectiveText.text = goal;
@@ -290,7 +280,7 @@ export function showDrive(parent, drive, { width, height }, controls, { touch, s
       }
       lastHeat = level;
     }
-    drawControls?.(held, offset);
+    drawControls?.(held);
   }
   return { draw, presented };
 }

@@ -236,7 +236,9 @@
       "parkedCars": [
         { "id": "c1-13-park-north", "vehicleId": "starter-coupe", "x": 77, "y": 1143, "heading": 3.141592653589793 },
         { "id": "c1-13-park-south", "vehicleId": "street-coupe", "x": 46, "y": 1177, "heading": 3.141592653589793 },
-        { "id": "c1-13-park-alley", "vehicleId": "city-hatchback", "x": -60, "y": 1067, "heading": 3.141592653589793 }
+        { "id": "c1-13-park-alley", "vehicleId": "city-hatchback", "x": -60, "y": 1067, "heading": 3.141592653589793 },
+        { "id": "c1-13-park-lower-curb", "vehicleId": "city-hatchback", "x": 106, "y": 1182, "heading": 3.141592653589793 },
+        { "id": "c1-13-park-dogleg-curb", "vehicleId": "street-coupe", "x": 17, "y": 1106, "heading": 1.5707963267948966 }
       ]
     },
     {
@@ -262,7 +264,10 @@
       "parkedCars": [
         { "id": "c1-14-park-north", "vehicleId": "starter-coupe", "x": 77, "y": 1143, "heading": 3.141592653589793 },
         { "id": "c1-14-park-south", "vehicleId": "street-coupe", "x": 46, "y": 1177, "heading": 3.141592653589793 },
-        { "id": "c1-14-park-alley", "vehicleId": "city-hatchback", "x": -60, "y": 1067, "heading": 3.141592653589793 }
+        { "id": "c1-14-park-alley", "vehicleId": "city-hatchback", "x": -60, "y": 1067, "heading": 3.141592653589793 },
+        { "id": "c1-14-park-lower-curb", "vehicleId": "city-hatchback", "x": 106, "y": 1182, "heading": 3.141592653589793 },
+        { "id": "c1-14-park-dogleg-curb", "vehicleId": "street-coupe", "x": 17, "y": 1106, "heading": 1.5707963267948966 },
+        { "id": "c1-14-park-east-avenue", "vehicleId": "starter-coupe", "x": 424, "y": 815, "heading": 1.5707963267948966 }
       ]
     },
     {
@@ -340,6 +345,42 @@
             }
           ],
           "startOffset": 48
+        },
+        {
+          "id": "c1-15-civilian-north-avenue-car",
+          "vehicleId": "street-coupe",
+          "speed": 45,
+          "route": [
+            {
+              "x": -150,
+              "y": 112
+            },
+            {
+              "x": -950,
+              "y": 112
+            },
+            {
+              "x": -970,
+              "y": 126
+            },
+            {
+              "x": -950,
+              "y": 144
+            },
+            {
+              "x": 64,
+              "y": 144
+            },
+            {
+              "x": 84,
+              "y": 132
+            },
+            {
+              "x": 64,
+              "y": 112
+            }
+          ],
+          "startOffset": 200
         }
       ]
     },
@@ -410,6 +451,54 @@
             }
           ],
           "startOffset": 0
+        },
+        {
+          "id": "c1-16-civilian-upper-car",
+          "vehicleId": "starter-coupe",
+          "speed": 42,
+          "route": [
+            {
+              "x": 144,
+              "y": 464
+            },
+            {
+              "x": 432,
+              "y": 464
+            },
+            {
+              "x": 432,
+              "y": 904
+            },
+            {
+              "x": 144,
+              "y": 904
+            }
+          ],
+          "startOffset": 972
+        },
+        {
+          "id": "c1-16-civilian-lower-car",
+          "vehicleId": "street-coupe",
+          "speed": 46,
+          "route": [
+            {
+              "x": 144,
+              "y": 1176
+            },
+            {
+              "x": 432,
+              "y": 1176
+            },
+            {
+              "x": 432,
+              "y": 1644
+            },
+            {
+              "x": 144,
+              "y": 1644
+            }
+          ],
+          "startOffset": 344
         }
       ]
     },
@@ -429,7 +518,7 @@
       },
       "payout": 175,
       "patrol": {
-        "speed": 64,
+        "speed": 86,
         "captureRadius": 29,
         "captureSeconds": 1.4,
         "activation": {
@@ -488,10 +577,58 @@
             }
           ],
           "startOffset": 728
+        },
+        {
+          "id": "c1-18-civilian-west-lane-car",
+          "vehicleId": "starter-coupe",
+          "speed": 42,
+          "route": [
+            {
+              "x": 144,
+              "y": 464
+            },
+            {
+              "x": 432,
+              "y": 464
+            },
+            {
+              "x": 432,
+              "y": 904
+            },
+            {
+              "x": 144,
+              "y": 904
+            }
+          ],
+          "startOffset": 876
+        },
+        {
+          "id": "c1-18-civilian-east-lane-car",
+          "vehicleId": "starter-coupe",
+          "speed": 42,
+          "route": [
+            {
+              "x": 144,
+              "y": 464
+            },
+            {
+              "x": 432,
+              "y": 464
+            },
+            {
+              "x": 432,
+              "y": 904
+            },
+            {
+              "x": 144,
+              "y": 904
+            }
+          ],
+          "startOffset": 380
         }
       ],
       "patrol": {
-        "speed": 64,
+        "speed": 87,
         "captureRadius": 29,
         "captureSeconds": 1.4,
         "activation": {
@@ -550,6 +687,54 @@
             }
           ],
           "startOffset": 1338
+        },
+        {
+          "id": "c1-19-civilian-west-lane-car",
+          "vehicleId": "street-coupe",
+          "speed": 46,
+          "route": [
+            {
+              "x": 144,
+              "y": 1176
+            },
+            {
+              "x": 432,
+              "y": 1176
+            },
+            {
+              "x": 432,
+              "y": 1644
+            },
+            {
+              "x": 144,
+              "y": 1644
+            }
+          ],
+          "startOffset": 1496
+        },
+        {
+          "id": "c1-19-civilian-east-lane-car",
+          "vehicleId": "street-coupe",
+          "speed": 46,
+          "route": [
+            {
+              "x": 144,
+              "y": 1176
+            },
+            {
+              "x": 432,
+              "y": 1176
+            },
+            {
+              "x": 432,
+              "y": 1644
+            },
+            {
+              "x": 144,
+              "y": 1644
+            }
+          ],
+          "startOffset": 1176
         }
       ]
     },
@@ -596,6 +781,54 @@
             }
           ],
           "startOffset": 622
+        },
+        {
+          "id": "c1-20-civilian-upper-car",
+          "vehicleId": "starter-coupe",
+          "speed": 42,
+          "route": [
+            {
+              "x": 144,
+              "y": 464
+            },
+            {
+              "x": 432,
+              "y": 464
+            },
+            {
+              "x": 432,
+              "y": 904
+            },
+            {
+              "x": 144,
+              "y": 904
+            }
+          ],
+          "startOffset": 456
+        },
+        {
+          "id": "c1-20-civilian-lower-car",
+          "vehicleId": "street-coupe",
+          "speed": 46,
+          "route": [
+            {
+              "x": 144,
+              "y": 1176
+            },
+            {
+              "x": 432,
+              "y": 1176
+            },
+            {
+              "x": 432,
+              "y": 1644
+            },
+            {
+              "x": 144,
+              "y": 1644
+            }
+          ],
+          "startOffset": 64
         }
       ]
     },
@@ -615,7 +848,7 @@
       },
       "payout": 200,
       "patrol": {
-        "speed": 64,
+        "speed": 88,
         "captureRadius": 29,
         "captureSeconds": 1.4,
         "activation": {
@@ -675,10 +908,58 @@
             }
           ],
           "startOffset": 448
+        },
+        {
+          "id": "c1-22-civilian-canal-approach-car",
+          "vehicleId": "starter-coupe",
+          "speed": 42,
+          "route": [
+            {
+              "x": 304,
+              "y": 1144
+            },
+            {
+              "x": 304,
+              "y": 904
+            },
+            {
+              "x": 432,
+              "y": 904
+            },
+            {
+              "x": 432,
+              "y": 1144
+            }
+          ],
+          "startOffset": 608
+        },
+        {
+          "vehicleId": "starter-coupe",
+          "speed": 40,
+          "route": [
+            {
+              "x": 980,
+              "y": 1392
+            },
+            {
+              "x": 1091,
+              "y": 1392
+            },
+            {
+              "x": 1091,
+              "y": 1480
+            },
+            {
+              "x": 980,
+              "y": 1480
+            }
+          ],
+          "id": "c1-22-civilian-far-block-car",
+          "startOffset": 56
         }
       ],
       "patrol": {
-        "speed": 64,
+        "speed": 88,
         "captureRadius": 29,
         "captureSeconds": 1.4,
         "activation": {
@@ -738,10 +1019,58 @@
             }
           ],
           "startOffset": 448
+        },
+        {
+          "id": "c1-23-civilian-canal-approach-car",
+          "vehicleId": "starter-coupe",
+          "speed": 42,
+          "route": [
+            {
+              "x": 304,
+              "y": 1144
+            },
+            {
+              "x": 304,
+              "y": 904
+            },
+            {
+              "x": 432,
+              "y": 904
+            },
+            {
+              "x": 432,
+              "y": 1144
+            }
+          ],
+          "startOffset": 608
+        },
+        {
+          "vehicleId": "starter-coupe",
+          "speed": 40,
+          "route": [
+            {
+              "x": 980,
+              "y": 1392
+            },
+            {
+              "x": 1091,
+              "y": 1392
+            },
+            {
+              "x": 1091,
+              "y": 1480
+            },
+            {
+              "x": 980,
+              "y": 1480
+            }
+          ],
+          "id": "c1-23-civilian-far-block-car",
+          "startOffset": 288
         }
       ],
       "patrol": {
-        "speed": 64,
+        "speed": 88,
         "captureRadius": 29,
         "captureSeconds": 1.4,
         "activation": {

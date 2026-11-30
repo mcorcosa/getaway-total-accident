@@ -8,6 +8,9 @@ export const NEUTRAL_INPUT = Object.freeze({ left: false, right: false, brake: f
 
 const touchFullAuthorityPace = .35;
 const touchTopAuthority = .80;
+const steeringReductionStartPace = .40;
+const steeringReductionEndPace = .67;
+const maxSteeringReduction = .08;
 const hardImpactSpeed = 70;
 const impactDuration = .24;
 const sparkSpread = [-.8, -.5, -.24, .1, .35, .7];
@@ -293,6 +296,9 @@ function driveCar(drive, input, dt) {
   const authority = input.touchSteering && player.speed > 0
     ? 1 - (1 - touchTopAuthority) * Math.max(0, (Math.min(1, pace) - touchFullAuthorityPace) / (1 - touchFullAuthorityPace))
     : 1;
+  const reductionProgress = Math.max(0, Math.min(1,
+    (pace - steeringReductionStartPace) / (steeringReductionEndPace - steeringReductionStartPace)));
+  const steeringYawGain = 1 - maxSteeringReduction * reductionProgress ** 2 * (3 - 2 * reductionProgress);
   const steeringSpeed = 1 - (1 - .67) * Math.abs(steering);
   const target = input.brake ? 0 : vehicle.speed * steeringSpeed;
   const pull = forwardPull(drive, pace, target, input.brake, dt);
@@ -301,7 +307,7 @@ function driveCar(drive, input, dt) {
   const deflection = drive.impactTurn * (1 - Math.exp(-16 * dt));
   drive.impactTurn -= deflection;
   if (Math.abs(drive.impactTurn) < .001) drive.impactTurn = 0;
-  const heading = wrappedAngle(player.heading + steering * turn * authority * dt + deflection);
+  const heading = wrappedAngle(player.heading + steering * turn * authority * steeringYawGain * dt + deflection);
   const slip = wrappedAngle(heading - player.travelHeading);
   // Large steering inputs at pace briefly trade tire grip for momentum along the old path.
   const steeringLoad = Math.max(0, (Math.abs(steering) - .56) / .44);

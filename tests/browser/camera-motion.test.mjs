@@ -548,10 +548,9 @@ test('a real full-speed touch slide leads toward travel and settles without a fo
     const view = await snapshot(page);
     return view.drive.player.speed === 116 && Math.abs(zoomRatio(view) - 1) < .0001;
   }, 'opening drive to reach speed and settled zoom');
-  const stick = { ...await page.center('drive:steer'), id: 1 };
+  const finger = { ...await page.center('drive:right-zone'), id: 1 };
   const touch = (type, points) => page.send('Input.dispatchTouchEvent', { type, touchPoints: points });
-  await touch('touchStart', [stick]);
-  await touch('touchMove', [{ ...stick, x: stick.x + 48 }]);
+  await touch('touchStart', [finger]);
   let slide;
   try {
     slide = await poll(async () => {
@@ -564,6 +563,7 @@ test('a real full-speed touch slide leads toward travel and settles without a fo
     await touch('touchEnd', []);
   }
   const lead = leadAt(slide);
+  assert.deepEqual(slide.input, { left: false, right: true, brake: false, steering: 1 });
   const { heading, travelHeading } = slide.drive.player;
   const sensible = lead.x * (Math.cos(travelHeading) - Math.cos(heading)) +
     lead.y * (Math.sin(travelHeading) - Math.sin(heading));
@@ -578,6 +578,7 @@ test('a real full-speed touch slide leads toward travel and settles without a fo
     const lead = leadAt(view);
     return Math.hypot(lead.x, lead.y) < .04 && view;
   }, 'travel lead to damp back to neutral', 1600);
+  assert.deepEqual(recovered.input, { left: false, right: false, brake: false, steering: 0 });
   assert.equal(recovered.drive.damage, 3);
   assert.ok(zoomRatio(recovered) >= 1 && zoomRatio(recovered) < 1.14);
   t.diagnostic(`Measured ${(Math.hypot(lead.x, lead.y) * lead.zoom).toFixed(2)} px of world lead during a real slide`);
