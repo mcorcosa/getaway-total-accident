@@ -7,7 +7,7 @@ import { SAVE_KEY, newProgress, progressStore } from '../src/save.mjs';
 import { validateChapter, validateChapterOneProgression, validateWorld } from '../src/schema.mjs';
 import { NEUTRAL_INPUT, STEP, startDrive, stepDrive } from '../src/simulation.mjs';
 import { chooseVehicle, eligibleVehicles, STARTER_VEHICLE_ID, vehicles } from '../src/vehicles.mjs';
-import { inside, makeMap, onRoad, roadLine } from '../src/world.mjs';
+import { bodyFits, inside, makeMap, onRoad, roadLine, sweepBody, sweepsProp } from '../src/world.mjs';
 
 const fixture = { chapter: fixtureChapter, world: fixtureWorld };
 const [first, second, third] = fixtureChapter.missions;
@@ -15,6 +15,58 @@ const vehicle = vehicles[STARTER_VEHICLE_ID];
 const map = makeMap(fixtureWorld, first.mapPieceIds);
 const brake = { ...NEUTRAL_INPUT, brake: true };
 const left = { ...NEUTRAL_INPUT, left: true };
+
+test('prop IDs and kinds validate globally, and the rotated mailbox footprint changes contact', () => {
+  const bounds = { x: 0, y: 0, width: 160, height: 95 };
+  const mailbox = { id: 'east-box', kind: 'mailbox', x: 60, y: 50 };
+  const piece = { id: 'active', bounds, roads: [bounds], props: [mailbox] };
+  const world = { version: 1, pieces: [piece] };
+  assert.equal(validateWorld(world), world);
+  assert.throws(() => validateWorld({ ...world, pieces: [piece, { ...piece, id: 'nearby' }] }), /duplicate ID/);
+  for (const bad of [{ ...mailbox, id: 'EAST_BOX' }, { ...mailbox, kind: 'sign' }, { ...mailbox, heading: NaN }]) {
+    assert.throws(() => validateWorld({ ...world, pieces: [{ ...piece, props: [bad] }] }), /props\[0\]/);
+  }
+  const car = { length: 12, width: 6 };
+  const from = { x: 30, y: 45.3, heading: 0 };
+  const to = { x: 85, y: 45.3, heading: 0 };
+  const grazing = { ...mailbox, y: 50.6 };
+  assert.equal(sweepsProp(car, from, to, grazing), false);
+  assert.equal(sweepsProp(car, from, to, { ...grazing, heading: Math.PI / 2 }), true);
+  assert.equal(sweepsProp(car, from, from, mailbox), false);
+});
+
+test('soft roadside contacts leave speed and condition alone, while an active tree stops the body only', () => {
+  const bounds = { x: 0, y: 0, width: 520, height: 100 };
+  const tree = { id: 'tree-a', kind: 'tree', x: 310, y: 45 };
+  const soft = ['mailbox', 'bush', 'trash-can'].map((kind, i) => ({ id: kind, kind, x: 93 + i * 55, y: 45 }));
+  const piece = { id: 'main', bounds, roads: [bounds] };
+  const world = { pieces: [piece, { ...piece, id: 'props', props: [...soft, tree] }] };
+  const baseline = makeMap(world, ['main']);
+  const active = makeMap(world, ['main', 'props']);
+  const segment = { ...first, spawn: { x: 25, y: 45, heading: 0 },
+    objective: { kind: 'delivery', destination: { x: 490, y: 45, radius: 8 } } };
+  const unimpeded = startDrive(segment, baseline, vehicle);
+  const props = startDrive(segment, active, vehicle);
+  assert.deepEqual(baseline.scenery.props, [...soft, tree]);
+  assert.equal(roadLine(active, segment.spawn, segment.objective.destination), true);
+  for (let i = 0; i < 320 && !props.propHits.has(tree.id); i += 1) {
+    stepDrive(unimpeded);
+    stepDrive(props);
+    assert.ok(bodyFits(active, vehicle, props.player));
+    if (!props.propHits.has(tree.id)) {
+      assert.deepEqual(props.player, unimpeded.player);
+      assert.equal(props.damage, vehicle.maxDamage);
+    }
+  }
+  assert.deepEqual([...props.propHits.keys()], soft.map(prop => prop.id).concat(tree.id));
+  assert.equal(unimpeded.propHits.size, 0);
+  assert.equal(props.damage, vehicle.maxDamage - 1);
+  const firstHit = props.propHits.get(tree.id);
+  for (let i = 0; i < 20; i += 1) stepDrive(props);
+  assert.equal(props.propHits.get(tree.id), firstHit);
+  assert.equal(props.damage, vehicle.maxDamage - 1);
+  assert.equal(startDrive(segment, active, vehicle).propHits.size, 0);
+});
 
 test('neighboring pavement adds scenery and closure markings without adding a patrol or driving route', () => {
   const piece = (id, road, navNodes = [], navLinks = []) => ({ id, bounds: road, roads: [road], navNodes, navLinks });
@@ -217,10 +269,272 @@ test('steering, grip and braking affect motion, while one continuous wall contac
   assert.deepEqual(fragile.outcome, { kind: 'failure', reason: 'wrecked' });
 });
 
+test('a small touch pull stays gentle while full lock leaves paired rear marks and recovers after release', () => {
+  const hatchback = vehicles['city-hatchback'];
+  const arena = { roads: [{ x: 0, y: 0, width: 1000, height: 1000 }], obstacles: [] };
+  const segment = {
+    spawn: { x: 500, y: 500, heading: 0 },
+    objective: { kind: 'delivery', destination: { x: 50, y: 50, radius: 1 } },
+  };
+  const cruise = () => {
+    const drive = startDrive(segment, arena, hatchback);
+    for (let i = 0; i < 45; i += 1) stepDrive(drive);
+    assert.equal(drive.player.speed, hatchback.speed);
+    return drive;
+  };
+  const slip = ({ player }) => Math.abs(player.heading - player.travelHeading);
+  const gentle = cruise();
+  for (let i = 0; i < 12; i += 1) stepDrive(gentle, { steering: .166, touchSteering: true });
+  assert.ok(gentle.player.heading > .07 && gentle.player.heading < .085);
+  assert.ok(slip(gentle) < .04);
+  assert.equal(gentle.skidMarks.length, 0);
+
+  const hard = cruise();
+  for (let i = 0; i < 11; i += 1) stepDrive(hard, { steering: 1, touchSteering: true });
+  const { heading } = hard.player;
+  assert.ok(slip(hard) > .25 && slip(hard) < .34);
+  for (let i = 0; i < 6; i += 1) stepDrive(hard);
+  assert.equal(hard.player.heading, heading, 'releasing steering must stop all new body yaw');
+  assert.ok(slip(hard) > .10 && slip(hard) < .17, 'the path should retain brief, bounded momentum');
+  const [{ tracks }] = hard.skidMarks;
+  const [leftTire, rightTire] = tracks;
+  assert.ok(Math.abs(Math.hypot(leftTire.start.x - rightTire.start.x,
+    leftTire.start.y - rightTire.start.y) - hatchback.width * .68) < 1e-8);
+  assert.ok(tracks.every(({ start, end }) => roadLine(arena, start, end)));
+  for (let i = 0; i < 15; i += 1) stepDrive(hard);
+  assert.equal(hard.player.heading, heading);
+  assert.ok(slip(hard) < .025, 'grip should recover promptly after release');
+  assert.equal(hard.player.speed, hatchback.speed);
+});
+
+test('a wall scrape keeps legal tangent speed, while a head-on hit stops and sends sparks back from the curb', () => {
+  const hatchback = vehicles['city-hatchback'];
+  const lane = { roads: [{ x: 0, y: 0, width: 500, height: 220 }], obstacles: [] };
+  const approachWall = spawn => {
+    const drive = startDrive({
+      spawn: { x: 120, y: 100, heading: 0 },
+      objective: { kind: 'delivery', destination: { x: 50, y: 50, radius: 1 } },
+    }, lane, hatchback);
+    for (let i = 0; i < 60; i += 1) stepDrive(drive);
+    const wallPose = startDrive({ ...drive.segment, spawn }, lane, hatchback).player;
+    assert.equal(drive.player.speed, hatchback.speed);
+    Object.assign(drive.player, { ...wallPose, speed: drive.player.speed });
+    stepDrive(drive);
+    return drive;
+  };
+  const scrape = approachWall({ x: 200, y: 219.6, heading: Math.PI / 9 });
+  assert.equal(scrape.damage, hatchback.maxDamage);
+  assert.ok(scrape.player.x > 201 && scrape.player.speed > 100 && scrape.player.speed < hatchback.speed);
+  assert.ok(onRoad(lane, scrape.player));
+  assert.equal(scrape.impact, null);
+  for (let i = 0; i < 24; i += 1) stepDrive(scrape);
+  assert.ok(scrape.player.x > 235 && scrape.player.speed > 95);
+  assert.ok(onRoad(lane, scrape.player));
+  assert.equal(scrape.damage, hatchback.maxDamage);
+
+  const headOn = { x: 499.6, y: 90, heading: 0 };
+  const hit = approachWall(headOn);
+  assert.equal(hit.damage, hatchback.maxDamage - 1);
+  assert.equal(hit.player.speed, 0);
+  assert.ok(onRoad(lane, hit.player));
+  assert.deepEqual(hit.impact, approachWall(headOn).impact);
+  assert.ok(hit.impact.x > 499.9 && onRoad(lane, hit.impact));
+  assert.deepEqual([hit.impact.nx, hit.impact.ny, hit.impact.force, hit.impact.age], [-1, 0, hatchback.speed, 0]);
+  assert.equal(hit.impact.sparks.length, 6);
+  assert.ok(hit.impact.sparks.every(({ vx }) => vx < 0));
+  for (let i = 0; i < 15; i += 1) stepDrive(hit);
+  assert.equal(hit.impact, null);
+  assert.equal(hit.damage, hatchback.maxDamage - 1, 'continued contact must not retrigger damage');
+  const replay = startDrive({ ...hit.segment, spawn: headOn }, lane, hatchback);
+  assert.equal(replay.impact, null);
+  assert.deepEqual(replay.skidMarks, []);
+});
+
+test('body sweeps cross joined roads and catch a thin island, a diagonal curb, and a rotation between clear endpoints', () => {
+  const car = vehicles['city-hatchback'];
+  const seam = {
+    roads: [{ x: 0, y: 0, width: 90, height: 18 }, { x: 90, y: 0, width: 90, height: 18 }],
+    obstacles: [],
+  };
+  const from = { x: 45, y: 9, heading: -.07 };
+  const to = { x: 135, y: 9, heading: .07 };
+  assert.deepEqual(sweepBody(seam, car, from, to), { pose: to, time: 1 });
+
+  const island = { roads: [{ x: 0, y: 0, width: 200, height: 100 }], obstacles: [{ x: 80, y: 49.95, width: .08, height: .10 }] };
+  const left = { x: 30, y: 50, heading: 0 };
+  const right = { x: 130, y: 50, heading: 0 };
+  const hit = sweepBody(island, car, left, right);
+  assert.ok(hit.time > .38 && hit.time < .40);
+  assert.deepEqual(hit.contact, { x: 80, y: 50, nx: -1, ny: 0, fullFace: false });
+  assert.ok(bodyFits(island, car, hit.pose));
+  const islandInBody = { x: 75, y: 50, heading: Math.PI / 6 };
+  assert.ok(onRoad(island, islandInBody), 'the car center alone misses the island');
+  assert.equal(bodyFits(island, car, islandInBody), false);
+
+  const preTurn = { x: 70, y: 50, heading: -.8 };
+  const postTurn = { ...preTurn, heading: .8 };
+  assert.ok(bodyFits(island, car, preTurn) && bodyFits(island, car, postTurn));
+  const turn = sweepBody(island, car, preTurn, postTurn);
+  assert.ok(turn.contact && turn.time > 0 && turn.time < .5);
+  assert.ok(bodyFits(island, car, turn.pose));
+
+  const bend = {
+    roads: [{ x: 0, y: 0, width: 100, height: 35 }, { x: 65, y: 0, width: 35, height: 100 }],
+    obstacles: [],
+  };
+  const beforeBend = { x: 30, y: 16, heading: 0 };
+  const afterBend = { x: 83, y: 75, heading: Math.PI / 2 };
+  assert.ok(bodyFits(bend, car, beforeBend) && bodyFits(bend, car, afterBend));
+  const corner = sweepBody(bend, car, beforeBend, afterBend);
+  assert.ok(corner.contact && corner.time < .4);
+  assert.ok(bodyFits(bend, car, corner.pose));
+});
+
+test('square hits stay square through unrelated cuts and held brake steers either way clear of the wall', () => {
+  const car = vehicles['city-hatchback'];
+  const lane = {
+    roads: [{ x: 0, y: 0, width: 500, height: 220 }, { x: 45, y: 110, width: 18, height: 3 }],
+    obstacles: [],
+  };
+  const segment = {
+    spawn: { x: 487, y: 110, heading: 0 },
+    objective: { kind: 'delivery', destination: { x: 50, y: 50, radius: 1 } },
+  };
+  for (const steering of [-1, 1]) {
+    const drive = startDrive(segment, lane, car);
+    drive.player.speed = car.speed;
+    for (let i = 0; i < 5; i += 1) stepDrive(drive);
+    const { x, y } = drive.player;
+    assert.equal(drive.damage, 2);
+    assert.equal(drive.player.speed, 0);
+    assert.equal(drive.player.heading, 0);
+    assert.equal(drive.impact.x, 500);
+    assert.equal(drive.impact.y, 110);
+    assert.equal(drive.impactTurn, 0);
+    assert.ok(x < 489.5 && x > 489.4);
+    for (let i = 0; i < 40; i += 1) stepDrive(drive, { brake: true, steering });
+    assert.equal(drive.player.speed, 0);
+    assert.equal(drive.player.y, y);
+    assert.ok(x - drive.player.x > 0 && x - drive.player.x < 2);
+    assert.ok(steering * drive.player.heading > .8);
+    for (let i = 0; i < 45 && Math.abs(drive.player.heading) < Math.PI / 2; i += 1) {
+      stepDrive(drive, { brake: true, steering });
+    }
+    assert.ok(Math.abs(drive.player.heading) >= Math.PI / 2);
+    for (let i = 0; i < 36; i += 1) {
+      stepDrive(drive);
+      assert.ok(bodyFits(lane, car, drive.player));
+    }
+    assert.ok(steering * (drive.player.y - y) > 20);
+    assert.equal(drive.damage, 2);
+  }
+});
+
+test('mirrored off-center hits lose one pip, snap sparks to the curb, and damp bounded opposite yaw', () => {
+  const car = vehicles['city-hatchback'];
+  const lane = { roads: [{ x: 0, y: 0, width: 500, height: 220 }], obstacles: [] };
+  for (const side of [-1, 1]) {
+    const heading = .22 * side;
+    const drive = startDrive({
+      spawn: { x: 487, y: 110, heading },
+      objective: { kind: 'delivery', destination: { x: 50, y: 50, radius: 1 } },
+    }, lane, car);
+    drive.player.speed = car.speed;
+    stepDrive(drive);
+    assert.equal(drive.damage, 2);
+    assert.equal(drive.impact.x, 500);
+    assert.ok(side * (drive.impact.y - drive.player.y) < -2);
+    assert.ok(drive.impact.sparks.every(spark => spark.vx < 0));
+    for (let i = 0; i < 15; i += 1) {
+      stepDrive(drive, brake);
+      assert.ok(bodyFits(lane, car, drive.player));
+    }
+    const deflection = side * (heading - drive.player.heading);
+    assert.ok(deflection > 5 * Math.PI / 180 && deflection < 12 * Math.PI / 180);
+    const settled = drive.player.heading;
+    for (let i = 0; i < 12; i += 1) stepDrive(drive, brake);
+    assert.ok(Math.abs(drive.player.heading - settled) < .005);
+    assert.equal(drive.damage, 2);
+  }
+});
+
+test('near-square hits on a long curb blend yaw without softening an offset post', () => {
+  const car = vehicles['city-hatchback'];
+  const wall = { roads: [{ x: 0, y: 0, width: 500, height: 220 }], obstacles: [] };
+  const strike = (map, spawn) => {
+    const drive = startDrive({ spawn, objective: { kind: 'delivery', destination: { x: 50, y: 50, radius: 1 } } }, map, car);
+    drive.player.speed = car.speed;
+    for (let i = 0; i < 4 && !drive.impact; i += 1) stepDrive(drive);
+    assert.equal(drive.damage, 2);
+    return { yaw: Math.abs(drive.impactTurn) * 180 / Math.PI, impact: drive.impact };
+  };
+  const broad = [0, .04, .084, .14, .22].map(heading => strike(wall, { x: 487, y: 110, heading }));
+  assert.equal(broad[0].yaw, 0);
+  assert.ok(broad[1].yaw < 1);
+  assert.ok(broad[2].yaw > 2 && broad[2].yaw < 5);
+  assert.ok(broad[3].yaw > broad[2].yaw && broad[3].yaw < broad[4].yaw);
+  assert.ok(broad[4].yaw > 5 && broad[4].yaw < 12);
+  assert.ok(broad[2].impact.y < 106, 'the spark still starts at the real nose corner');
+  const post = {
+    roads: [{ x: 0, y: 0, width: 500, height: 220 }],
+    obstacles: [{ x: 480, y: 105, width: 1, height: 1 }],
+  };
+  const offset = strike(post, { x: 467, y: 110, heading: 0 });
+  assert.ok(offset.yaw > 7 && offset.impact.x === 480 && offset.impact.y === 106);
+});
+
+test('steering alone pulls away from a square or mirrored corner hit at moderate and full input', () => {
+  const car = vehicles['city-hatchback'];
+  const lane = { roads: [{ x: 0, y: 0, width: 166, height: 1400 }], obstacles: [] };
+  for (const heading of [0, -.22, .22]) {
+    for (const steering of [-1, -.41, -.30, .30, .41, 1]) {
+      const drive = startDrive({
+        spawn: { x: 148, y: 700, heading },
+        objective: { kind: 'delivery', destination: { x: 60, y: 70, radius: 1 } },
+      }, lane, car);
+      drive.player.speed = car.speed;
+      for (let i = 0; i < 16 && !drive.impact; i += 1) stepDrive(drive);
+      assert.equal(drive.damage, 2);
+      const curbX = drive.player.x;
+      const input = { ...NEUTRAL_INPUT, steering, touchSteering: true };
+      let escaped = false;
+      for (let i = 0; i < 216; i += 1) {
+        stepDrive(drive, input);
+        assert.ok(bodyFits(lane, car, drive.player));
+        if (curbX - drive.player.x >= 8 && drive.player.speed >= 35) {
+          escaped = true;
+          break;
+        }
+      }
+      assert.ok(escaped, `heading ${heading}, steering ${steering}: stayed at curb after 3.6s`);
+      assert.equal(drive.damage, 2, 'one pip for the original contact');
+    }
+  }
+});
+
+test('a barely overlapping spawn recovers the same legal body without moving its patrol or charging damage', () => {
+  const car = vehicles['city-hatchback'];
+  const lane = { roads: [{ x: 0, y: 0, width: 500, height: 220 }], obstacles: [] };
+  const spawn = { x: 490, y: 110, heading: 0 };
+  const segment = {
+    spawn, objective: { kind: 'delivery', destination: { x: 50, y: 50, radius: 1 } },
+    patrol: { startGap: 80, speed: 45, captureRadius: 18, captureSeconds: .8 },
+  };
+  const recovered = startDrive(segment, lane, car, 2);
+  assert.equal(bodyFits(lane, car, spawn), false);
+  assert.ok(bodyFits(lane, car, recovered.player));
+  assert.deepEqual(recovered.player, startDrive(segment, lane, car, 2).player);
+  assert.ok(Math.hypot(recovered.player.x - spawn.x, recovered.player.y - spawn.y) < 1);
+  assert.deepEqual(recovered.patrol, { x: 410, y: 110, heading: 0 });
+  assert.equal(recovered.damage, 2);
+  assert.equal(recovered.impact, null);
+});
+
 test('a brief brake tap feathers speed while a held brake keeps the car stopped', () => {
   function atCruisingSpeed() {
     const drive = startDrive(first, map, vehicle);
-    drive.player.speed = 120;
+    for (let step = 0; step < 60; step += 1) stepDrive(drive);
+    assert.equal(drive.player.speed, 120);
     return drive;
   }
 
@@ -231,11 +545,12 @@ test('a brief brake tap feathers speed while a held brake keeps the car stopped'
   assert.ok(Math.abs(tap.player.speed - (98 + vehicle.acceleration * STEP)) < 1e-9);
 
   const hold = atCruisingSpeed();
+  const brakeStart = hold.player.x;
   for (let step = 0; step < 32; step += 1) stepDrive(hold, brake, STEP);
   assert.ok(Math.abs(hold.player.speed - 8 / 3) < 1e-9);
   stepDrive(hold, brake, STEP);
   assert.equal(hold.player.speed, 0);
-  assert.ok(Math.abs(hold.player.x - first.spawn.x - 31.733333333) < 1e-9);
+  assert.ok(Math.abs(hold.player.x - brakeStart - 31.733333333) < 1e-9);
   const stopped = { ...hold.player };
   for (let frame = 0; frame < 180; frame += 1) stepDrive(hold, brake, STEP);
   assert.deepEqual(hold.player, stopped, 'holding the brake after stopping keeps the car stationary');
@@ -541,6 +856,41 @@ test('a legacy Starter Coupe clear banks once and replays start in the Hatchback
   assert.equal(reloaded.dispatch('start'), true);
   assert.equal(reloaded.state.run.vehicleId, 'city-hatchback');
   assert.equal(reloaded.state.run.damage, 3);
+});
+
+test('removing a bonus preserves an installed pending clear and only Continue can bank it', () => {
+  const storage = memoryStorage();
+  const content = chapterOneWithDefault('city-hatchback');
+  const [mission, next] = content.chapter.missions;
+  const saved = clearedSave(mission, { cleared: [mission.id, next.id] });
+  saved.pending.firstClear = false;
+  saved.pending.damage = 2;
+  const raw = JSON.stringify(saved);
+  storage.setItem(SAVE_KEY, raw);
+  delete mission.bonus;
+  assert.equal(validateChapter(content.chapter, content.world), content.chapter);
+
+  const installed = makeGame(storage, content);
+  assert.equal(installed.state.phase, 'success');
+  assert.equal(installed.state.run.vehicleId, saved.pending.vehicleId);
+  assert.equal(installed.state.run.damage, 2);
+  for (const action of ['bonus', 'start', 'cancel-bonus', 'home']) assert.equal(installed.dispatch(action), false);
+  assert.deepEqual(installed.state.progress.pending, saved.pending);
+  assert.equal(storage.getItem(SAVE_KEY), raw);
+  assert.equal(installed.dispatch('bank'), true);
+  assert.equal(installed.dispatch('bank'), false);
+
+  const reloaded = makeGame(storage, content);
+  assert.equal(reloaded.state.phase, 'home');
+  assert.equal(reloaded.state.progress.bank, saved.bank + saved.pending.haul);
+  assert.deepEqual(reloaded.state.progress.cleared, saved.cleared);
+  assert.equal(reloaded.state.progress.pending, null);
+  startMission(reloaded, mission.id);
+  driveUntilResult(reloaded);
+  assert.equal(reloaded.state.run.vehicleId, 'city-hatchback');
+  assert.equal(reloaded.dispatch('bonus'), false);
+  assert.equal(reloaded.dispatch('bank'), true);
+  assert.equal(makeGame(storage, content).state.progress.bank, saved.bank + 2 * mission.payout);
 });
 
 test('a legacy owned Street Coupe carries into the bonus with its original condition', () => {

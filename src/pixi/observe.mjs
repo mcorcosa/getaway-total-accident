@@ -18,6 +18,9 @@ function sceneTree(root) {
     if (label && !['palmera-bay-art', 'art-band'].includes(label)) {
       const type = node instanceof Graphics ? 'Graphics' : node instanceof Text ? 'Text' : node instanceof Sprite ? 'Sprite' : 'Container';
       const item = { label, ancestor, type, visible, position: point(node), bounds: bounds(node) };
+      if (label === 'world-camera') item.zoom = node.scale.x;
+      if (label === 'player-car' || label === 'patrol-car' || label.startsWith('traffic:') ||
+          label.startsWith('parked-car:')) item.pose = { x: node.x, y: node.y, heading: node.rotation };
       if (type === 'Text') item.text = node.text;
       nodes.push(item);
     }
@@ -42,7 +45,15 @@ export function attachObservation(app, view, game, input) {
         failure: failure && { ...failure },
         drive: drive && {
           player: { ...drive.player }, damage: drive.damage, pickup: drive.pickedUp,
+          elapsed: drive.elapsed, powertrain: drive.powertrain && { ...drive.powertrain },
           objective: structuredClone(drive.segment.objective),
+          ...(drive.traffic && { traffic: structuredClone(drive.traffic) }),
+          ...(drive.patrolActive !== undefined && { patrolActive: drive.patrolActive, heat: drive.heat }),
+          ...(drive.flightHeight !== undefined && {
+            flightHeight: drive.flightHeight, flightEvent: drive.flightEvent, flightTick: drive.flight?.tick,
+          }),
+          ...(drive.paintVisited !== undefined && { paintVisited: drive.paintVisited }),
+          ...(drive.takeover !== undefined && { takeover: drive.takeover && { ...drive.takeover } }),
         },
         controls: controls.map(control => {
           const { node, id, name, action, enabled, value, status, role, selected, expanded, drive } = control;

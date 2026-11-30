@@ -9,10 +9,11 @@ import { gameServer } from '../../scripts/serve.mjs';
 import { driveFrame } from '../../src/renderer.mjs';
 import { SAVE_KEY } from '../../src/save.mjs';
 import { STARTER_VEHICLE_ID, vehicles } from '../../src/vehicles.mjs';
+import { bodyFits, makeMap } from '../../src/world.mjs';
 import { launchBrowser, openPage, poll } from './cdp.mjs';
+import { openLegacyBonusFixture } from './legacy-bonus-fixture.mjs';
 
 const mainPayout = 100;
-const bonusPayout = 50;
 const hatchbackId = 'city-hatchback';
 const hatchback = vehicles[hatchbackId];
 const damagedCondition = hatchback.maxDamage - 1;
@@ -89,8 +90,10 @@ async function shot(page, name) {
   await page.screenshot(join(evidence, `${name}.png`));
 }
 
-async function inBrowser(name, options, check, parameters = 'observe=1') {
-  const page = await openPage(browser.connection, origin + '?' + parameters, options);
+async function inBrowser(name, options, check, parameters = 'observe=1', base = origin) {
+  const url = new URL(base);
+  url.search = parameters;
+  const page = await openPage(browser.connection, url.href, options);
   try {
     await phase(page, 'home');
     await check(page);
@@ -102,6 +105,36 @@ async function inBrowser(name, options, check, parameters = 'observe=1') {
     await page.close();
   }
 }
+
+async function inLegacyBonusBrowser(name, options, check) {
+  const fixture = await openLegacyBonusFixture(chapter, gameServer);
+  try {
+    await inBrowser(name, options, page => check(page, fixture.chapter), 'observe=1', fixture.origin);
+  } finally {
+    await fixture.close();
+  }
+}
+
+test('legacy bonus test routes are isolated from the ordinary chapter response', async () => {
+  const fixture = await openLegacyBonusFixture(chapter, gameServer);
+  try {
+    const bonusesAt = async base => {
+      const response = await fetch(new URL('/src/content/chapter1.json', base));
+      assert.equal(response.status, 200);
+      const { missions } = await response.json();
+      return missions.filter(entry => Object.hasOwn(entry, 'bonus')).map(({ id }) => id);
+    };
+    assert.deepEqual(await bonusesAt(fixture.origin), ['C1-10', 'C1-15']);
+    assert.deepEqual(await bonusesAt(origin), chapter.missions.length === 25 ? ['C1-11'] : []);
+    for (const base of [origin, fixture.origin]) {
+      for (const path of ['/tests/browser/legacy-bonus-fixture.mjs', '/tests/fixtures/chapter1-legacy.json']) {
+        assert.equal((await fetch(new URL(path, base))).status, 404);
+      }
+    }
+  } finally {
+    await fixture.close();
+  }
+});
 
 async function openMission(page, id) {
   await page.click(mission(id));
@@ -122,17 +155,50 @@ async function storage(page, key = SAVE_KEY) {
   return page.read(key => JSON.parse(localStorage.getItem(key)), key);
 }
 
-async function assertClear(page, banked, pending) {
+async function assertClear(page, banked, pending, cleared = ['C1-01']) {
   const save = await storage(page);
   const view = await snapshot(page);
   assert.deepEqual(view.progress, save);
   assert.equal(save.bank, banked);
-  assert.deepEqual(save.cleared, ['C1-01']);
+  assert.deepEqual(save.cleared, cleared);
   if (pending) {
     for (const [key, value] of Object.entries(pending)) assert.equal(save.pending?.[key], value, `Pending haul ${key}`);
   } else {
     assert.equal(save.pending, null);
   }
+}
+
+function verifyMainSuccess(view) {
+  verifyDialog(view, ['Continue to Story']);
+  assert.doesNotMatch(object(view, 'card-copy').text, /bonus/i);
+}
+
+function openingRoutes() {
+  const revised = chapter.missions[1].spawn.x !== chapter.missions[1].objective.destination.x;
+  const straightAndHouse = chapter.missions.slice(0, revised ? 2 : 3);
+  return { straightAndHouse, house: straightAndHouse.at(-1), bends: chapter.missions.slice(revised ? 2 : 3, revised ? 4 : 5) };
+}
+
+async function revealMission(page, id) {
+  const view = await snapshot(page);
+  const pin = control(view, mission(id));
+  if (!pin.interactive || !pin.visible) {
+    const map = control(view, 'story-map').bounds;
+    const x = map.x + map.width / 2;
+    const y = map.y + map.height / 2;
+    await page.send('Input.dispatchMouseEvent', {
+      type: 'mouseWheel', x, y, deltaX: 0, deltaY: pin.bounds.y + pin.bounds.height / 2 - y,
+    });
+  }
+  await poll(async () => {
+    const pin = control(await snapshot(page), mission(id));
+    return pin.interactive && pin.visible;
+  }, `${id} to be accessible on Story`);
+}
+
+async function installSave(page, save) {
+  await page.read((key, value) => localStorage.setItem(key, JSON.stringify(value)), SAVE_KEY, save);
+  return reload(page, save.pending ? 'success' : 'home');
 }
 
 function assertNextMission(view, banked) {
@@ -417,6 +483,75 @@ function visibleObjective(view, { allowGlowOverlap = false } = {}) {
   return visible;
 }
 
+function cameraDisplacement(view) {
+  const { width, height, drive } = view;
+  const touch = control(view, 'drive:steer');
+  const footerTop = control(view, 'drive:brake').bounds.y - (touch ? 0 : 23);
+  const goal = drive.objective.pickup && !drive.pickup ? drive.objective.pickup : drive.objective.destination;
+  const base = driveFrame(width, height, drive.player, goal, { hudBottom: width < 680 ? 100 : 61, footerTop });
+  const camera = object(view, 'world-camera').position;
+  const actualCar = object(view, 'player-car').position;
+  const zoom = (actualCar.y - camera.y) / drive.player.y;
+  assert.ok(Math.abs((actualCar.x - camera.x) / zoom - drive.player.x) < .01);
+  return {
+    x: camera.x + (base.view.x + base.view.width / 2) * zoom - width / 2,
+    y: camera.y + (base.view.y + base.view.height / 2) * zoom - height / 2,
+  };
+}
+
+function fixedDrivingRegions(view) {
+  return {
+    hud: verifyHud(view).map(node => node.position),
+    inputs: view.controls.filter(control => control.id.startsWith('drive:')).map(({ id, bounds }) => ({ id, bounds })),
+  };
+}
+
+function traceImpact(page) {
+  return page.read(() => {
+    const frames = [];
+    window.impactFrames = frames;
+    const beforeImpact = [];
+    window.beforeImpact = beforeImpact;
+    const labels = new Set(['world-camera', 'world-geometry', 'roads-and-lighting', 'canal-buildings', 'player-car',
+      'impact-sparks', 'impact-body-chips', 'world-destination', 'edge-destination', 'driving-controls']);
+    function collect(time) {
+      const view = window.__getawayScene();
+      const scene = view.scene.filter(node => labels.has(node.label) || /^(hud|icon|heat-star):/.test(node.label));
+      if (view.phase === 'driving' && view.drive.damage < 3) frames.push({ ...view, scene, time });
+      if (view.phase === 'driving' && view.drive.damage === 3 && view.drive.player.x > 148) {
+        beforeImpact.push({ player: view.drive.player, sparks: scene.find(node => node.label === 'impact-sparks').visible });
+      }
+      if (frames.length < 24) requestAnimationFrame(collect);
+    }
+    requestAnimationFrame(collect);
+  });
+}
+
+async function checkImpactTrace(t, page, before, reduce = false) {
+  const frames = await poll(async () => {
+    const samples = await page.read(() => window.impactFrames);
+    return samples.length >= 24 && samples;
+  }, 'the impact and settled camera to be recorded');
+  const baseline = fixedDrivingRegions(before);
+  const biases = frames.map(view => {
+    assert.deepEqual(fixedDrivingRegions(view), baseline, 'world effects keep HUD and hit regions fixed');
+    visibleObjective(view);
+    return cameraDisplacement(view);
+  });
+  const peak = Math.max(...biases.map(({ x, y }) => Math.hypot(x, y)));
+  const lastChip = frames.findLastIndex(view => object(view, 'impact-body-chips').visible);
+  assert.ok(biases.slice(-4).every(({ x, y }) => Math.hypot(x, y) < .015), 'camera returns to base follow');
+  assert.ok(lastChip >= 3 && lastChip < frames.length - 1, 'body chips last a short bounded burst');
+  assert.ok(frames[lastChip].time - frames[0].time <= 265);
+  assert.equal(object(frames.at(-1), 'impact-sparks').visible, false);
+  if (reduce) assert.ok(peak < .015, 'reduced motion suppresses world shake');
+  else {
+    assert.ok(peak >= 1.8 && peak <= (before.width < 500 ? 5.1 : 7), `measured peak ${peak}`);
+    assert.ok(biases.some(({ x }) => x < -1.5), 'east-wall impact starts with an inward offset');
+  }
+  t.diagnostic(`Measured ${peak.toFixed(2)} CSS px world offset and ${(frames[lastChip].time - frames[0].time).toFixed(0)} ms of visible chip frames`);
+}
+
 function waitForWorldDestination(page, id, timeout, { fullBounds = false } = {}) {
   return poll(async () => {
     const view = await snapshot(page);
@@ -464,11 +599,12 @@ async function verifyNeighborhood(page, view) {
     `The frame shows roofs, closed pavement and a striped barricade: ${JSON.stringify({ pixels, closure })}`);
 }
 
-async function captureFirstBend(page, name, mobile, segment = chapter.missions[3]) {
+async function captureFirstBend(page, name, mobile, segment, turnDirection = 1) {
   const prefix = `${name}-${segment.id.toLowerCase()}`;
   const briefing = await openMission(page, segment.id);
-  if (segment.id === 'C1-04') {
-    assert.ok(object(briefing, 'teaching-inset').visible);
+  assert.equal(object(briefing, 'teaching-inset')?.visible ?? false, turnDirection === 1,
+    `${segment.id} should teach only the first bend`);
+  if (turnDirection === 1) {
     assert.ok(object(briefing, 'context-streets').visible);
   }
   await start(page);
@@ -494,7 +630,7 @@ async function captureFirstBend(page, name, mobile, segment = chapter.missions[3
   const { player, objective } = corner.drive;
   const turnTo = Math.atan2(objective.destination.y - player.y, objective.destination.x - player.x);
   const direction = Math.sign(headingDelta(turnTo, player.heading));
-  assert.equal(direction, segment.id === 'C1-05' ? -1 : 1);
+  assert.equal(direction, turnDirection);
   const key = direction > 0 ? 'ArrowRight' : 'ArrowLeft';
   if (mobile) {
     const pad = await holdPoint(page, 'steer', 2);
@@ -546,6 +682,53 @@ function headingDelta(a, b) {
 
 function angleDifference(a, b) {
   return Math.abs(headingDelta(a, b));
+}
+
+for (const options of [{ width: 390, height: 600, mobile: true }, { width: 1200, height: 800 }]) {
+  test(`${options.width}×${options.height} throws letters and moves the authored mailbox on a real C1-01 brush`, { timeout: 20000 }, async () => {
+    const name = `mailbox-contact-${options.width}`;
+    await inBrowser(name, options, async page => {
+      const world = JSON.parse(await readFile(new URL('../../src/content/world.json', import.meta.url), 'utf8'));
+      const props = world.pieces.find(piece => piece.id === 'canal-west-run').props;
+      const mailbox = props.find(prop => prop.kind === 'mailbox');
+      const displacement = view => {
+        const camera = object(view, 'world-camera').position;
+        const car = object(view, 'player-car').position;
+        const point = object(view, `roadside-prop:${mailbox.id}`).position;
+        const zoom = (car.y - camera.y) / view.drive.player.y;
+        return Math.hypot((point.x - camera.x) / zoom - mailbox.x, (point.y - camera.y) / zoom - mailbox.y);
+      };
+      await openMission(page, 'C1-01');
+      await start(page);
+      const release = await holdBrake(page, options.mobile);
+      const ready = await poll(async () => {
+        const view = await snapshot(page);
+        return props.every(prop => object(view, `roadside-art:${prop.kind}`)?.visible) && view.drive.player.speed === 0 && view;
+      }, 'all four authored textures and the stopped Hatchback');
+      assert.ok(displacement(ready) < .01);
+      const { player } = ready.drive;
+      const aim = Math.atan2(mailbox.y - player.y, mailbox.x - player.x);
+      await page.key('ArrowRight', 'rawKeyDown');
+      await poll(async () => angleDifference((await snapshot(page)).drive.player.heading, aim) < .075,
+        'the player turns toward the curbside mailbox');
+      await page.key('ArrowRight', 'keyUp');
+      await release();
+      const hit = await poll(async () => {
+        const view = await snapshot(page);
+        return object(view, 'roadside-impact-particles')?.visible && displacement(view) > 3 && view;
+      }, 'impact particles and a moving mailbox');
+      assert.equal(hit.drive.damage, ready.drive.damage);
+      await shot(page, `${name}-letters`);
+      const lift = await holdBrake(page, options.mobile);
+      const settled = await poll(async () => {
+        const view = await snapshot(page);
+        return !object(view, 'roadside-impact-particles')?.visible && displacement(view) > 12 && view;
+      }, 'letters expire and the mailbox stays displaced');
+      assert.equal(settled.drive.damage, ready.drive.damage);
+      await shot(page, `${name}-rest`);
+      await lift();
+    });
+  });
 }
 
 async function clearHouseMarker(page, opener, name, mobile) {
@@ -600,9 +783,9 @@ async function clearHouseMarker(page, opener, name, mobile) {
   return finished;
 }
 
-test('Authored Home, briefing, paused driving, hands-off clear, bonus return and single bank', { timeout: 70000 }, async () => {
+test('Authored Home, briefing, paused driving, hands-off clear and single bank', { timeout: 70000 }, async () => {
   await inBrowser('desktop', {}, async page => {
-    const [first, ...otherOpeners] = chapter.missions.slice(0, 3);
+    const { straightAndHouse: [first, ...otherOpeners], house, bends } = openingRoutes();
     const home = await snapshot(page);
     assert.deepEqual(home.progress.ownedVehicleIds, [hatchbackId]);
     assert.equal(object(home, 'menu-title').text, 'PALMERA BAY');
@@ -611,8 +794,8 @@ test('Authored Home, briefing, paused driving, hands-off clear, bonus return and
     assert.equal(page.responses.get('/src/content/chapter1.json'), 200);
     assert.equal(page.responses.has('/src/fixture.mjs'), false);
     const nodes = home.controls.filter(item => item.action === 'open');
-    assert.deepEqual(nodes.map(({ value, enabled }) => [value, enabled]), Array.from({ length: 21 }, (_, index) =>
-      [`C1-${String(index + 1).padStart(2, '0')}`, index === 0]));
+    assert.deepEqual(nodes.map(({ value, enabled }) => [value, enabled]),
+      chapter.missions.map(({ id }, index) => [id, index === 0]));
     assert.equal(object(home, 'route-road').type, 'Graphics');
     assert.ok(home.scene.some(node => node.label === 'map-tile' && node.type === 'Sprite' && node.visible));
     assert.ok(control(home, mission('C1-01')).interactive);
@@ -676,21 +859,11 @@ test('Authored Home, briefing, paused driving, hands-off clear, bonus return and
     await assertWorldMarkerPixels(page, mark);
     await shot(page, 'desktop-c1-01-world-marker');
     const success = await phase(page, 'success');
-    verifyDialog(success, ['Continue to Story', 'Bonus']);
+    verifyMainSuccess(success);
     const haul = object(success, 'card-copy').text;
     assert.match(haul, /\$100/);
     await assertClear(page, 0, pendingMain);
     await shot(page, 'desktop-success');
-
-    await page.click(action('bonus'));
-    const bonus = await phase(page, 'bonus-briefing');
-    verifyDialog(bonus, ['Start Bonus', 'Back to Success']);
-    assert.equal(object(bonus, 'payout:Bonus payout').text, '+$50');
-    verifyBonusArt(bonus);
-    await shot(page, 'desktop-bonus');
-    await page.press('Escape');
-    assert.equal(object(await phase(page, 'success'), 'card-copy').text, haul);
-    await assertClear(page, 0, pendingMain);
 
     await reload(page, 'success');
     await assertClear(page, 0, pendingMain);
@@ -700,30 +873,46 @@ test('Authored Home, briefing, paused driving, hands-off clear, bonus return and
     for (const opener of otherOpeners) {
       await openMission(page, opener.id);
       const active = await start(page);
-      if (opener.id === 'C1-03') {
+      if (opener === house) {
         assert.equal(visibleObjective(active).label, 'edge-destination');
         const onRoad = await waitForWorldDestination(page, opener.id, straightDriveTimeout(opener));
         const mark = visibleObjective(onRoad, { allowGlowOverlap: true });
         assert.equal(mark.label, 'world-destination');
         assert.ok(mark.position.x > object(onRoad, 'player-car').position.x + 4);
-        await shot(page, 'desktop-c1-03-world-marker');
         await clearHouseMarker(page, opener, 'desktop', false);
       } else {
         await phase(page, 'success', straightDriveTimeout(opener));
       }
       await bank(page);
     }
-    await captureFirstBend(page, 'desktop', false);
+    await captureFirstBend(page, 'desktop', false, bends[0]);
   });
 });
 
-test('Authored M1 bonus success carries condition and automatically banks both payouts', { timeout: 24000 }, async () => {
-  await inBrowser('bonus-success', {}, async page => {
-    const first = chapter.missions[0];
-    await openMission(page, first.id);
+test('Isolated legacy C1-10 bonus cancels safely, carries condition and banks both payouts', { timeout: 36000 }, async () => {
+  await inLegacyBonusBrowser('bonus-success', {}, async (page, staged) => {
+    const entry = staged.missions[9];
+    const earlier = staged.missions.slice(0, 9).map(({ id }) => id);
+    const cleared = [...earlier, entry.id];
+    await installSave(page, { version: 1, bank: 0, cleared: earlier, ownedVehicleIds: [hatchbackId], pending: null });
+    await revealMission(page, entry.id);
+    await openMission(page, entry.id);
     await start(page);
-    await phase(page, 'success', straightDriveTimeout(first));
-    await assertClear(page, 0, pendingMain);
+    const completed = await phase(page, 'success', straightDriveTimeout(entry));
+    assert.equal(completed.drive.pickup, true);
+    const pending = { ...pendingMain, missionId: entry.id, haul: entry.payout, firstClear: true };
+    await assertClear(page, 0, pending, cleared);
+
+    await page.click(action('bonus'));
+    const bonus = await phase(page, 'bonus-briefing');
+    verifyDialog(bonus, ['Start Bonus', 'Back to Success']);
+    assert.equal(object(bonus, 'payout:Bonus payout').text, `+${money(entry.bonus.payout)}`);
+    verifyBonusArt(bonus);
+    await shot(page, 'desktop-bonus');
+    await page.press('Escape');
+    assert.equal(object(await phase(page, 'success'), 'card-copy').text, object(completed, 'card-copy').text);
+    await assertClear(page, 0, pending, cleared);
+
     await page.click(action('bonus'));
     await phase(page, 'bonus-briefing');
     const active = await start(page);
@@ -731,23 +920,46 @@ test('Authored M1 bonus success carries condition and automatically banks both p
     assert.equal(active.drive.damage, hatchback.maxDamage);
     assert.equal(active.run.bonus, true);
     assert.equal(active.progress.pending, null);
-    await phase(page, 'home', straightDriveTimeout(first.bonus));
-    await assertClear(page, mainPayout + bonusPayout, null);
-    assertNextMission(await snapshot(page), mainPayout + bonusPayout);
+    const { destination } = entry.bonus.objective;
+    await parkAt(page, destination.y + 42, -1);
+    const { player } = (await snapshot(page)).drive;
+    await turnAcrossStreet(page, Math.atan2(destination.y - player.y, destination.x - player.x), .055);
+    await phase(page, 'home', straightDriveTimeout(entry.bonus));
+    await assertClear(page, entry.payout + entry.bonus.payout, null, cleared);
+    await reload(page, 'home');
+    await assertClear(page, entry.payout + entry.bonus.payout, null, cleared);
   });
 });
 
-test('An installed Coupe save keeps its garage and resumes the pending Coupe bonus after reload', { timeout: 24000 }, async () => {
-  await inBrowser('legacy-coupe-save', {}, async page => {
-    const first = chapter.missions[0];
+test('An installed Coupe can bank the original C1-01 haul exactly once', { timeout: 15000 }, async () => {
+  await inBrowser('released-opening-continue-only', {}, async page => {
+    const { payout } = chapter.missions[0];
+    const priorSave = {
+      version: 1, bank: 275, cleared: ['C1-01', 'C1-02'], ownedVehicleIds: [STARTER_VEHICLE_ID],
+      pending: { ...pendingMain, vehicleId: STARTER_VEHICLE_ID, damage: 2, firstClear: false },
+    };
+    const restored = await installSave(page, priorSave);
+    verifyMainSuccess(restored);
+    assert.deepEqual(restored.progress.pending, priorSave.pending);
+    assert.equal(restored.run.vehicleId, STARTER_VEHICLE_ID);
+    assert.equal(control(restored, action('bonus')), undefined);
+    await shot(page, 'released-opening-continue-only');
+    await bank(page, 2);
+    await reload(page, 'home');
+    await assertClear(page, priorSave.bank + payout, null, priorSave.cleared);
+  });
+});
+
+test('An installed Coupe resumes the isolated legacy C1-15 bonus after reload', { timeout: 24000 }, async () => {
+  await inLegacyBonusBrowser('legacy-coupe-save', {}, async (page, staged) => {
+    const entry = staged.missions[14];
     const legacyVehicleId = 'street-coupe';
     const priorSave = {
-      version: 1, bank: 275, cleared: ['C1-01', 'C1-02'],
+      version: 1, bank: 275, cleared: staged.missions.slice(0, 15).map(({ id }) => id),
       ownedVehicleIds: [STARTER_VEHICLE_ID, legacyVehicleId],
-      pending: { ...pendingMain, vehicleId: legacyVehicleId, damage: 4, firstClear: false },
+      pending: { missionId: entry.id, haul: entry.payout, vehicleId: legacyVehicleId, damage: 4, firstClear: false },
     };
-    await page.read((key, save) => localStorage.setItem(key, JSON.stringify(save)), SAVE_KEY, priorSave);
-    const restored = await reload(page, 'success');
+    const restored = await installSave(page, priorSave);
     const ownedVehicleIds = [...priorSave.ownedVehicleIds, hatchbackId];
     assert.deepEqual(restored.progress, { ...priorSave, ownedVehicleIds });
     assert.equal(restored.run.vehicleId, legacyVehicleId);
@@ -758,15 +970,15 @@ test('An installed Coupe save keeps its garage and resumes the pending Coupe bon
     assert.equal(active.run.vehicleId, legacyVehicleId);
     assert.equal(active.run.bonus, true);
     assert.equal(active.drive.damage, priorSave.pending.damage);
+    verifyDamageStage(active, 'damaged', true);
     await shot(page, 'legacy-coupe-resumed-bonus');
-    const home = await phase(page, 'home', straightDriveTimeout(first.bonus, vehicles[legacyVehicleId]));
+    const home = await phase(page, 'home', straightDriveTimeout(entry.bonus, vehicles[legacyVehicleId]));
     assert.deepEqual(home.progress, {
-      ...priorSave, ownedVehicleIds, pending: null, bank: priorSave.bank + first.payout + first.bonus.payout,
+      ...priorSave, ownedVehicleIds, pending: null, bank: priorSave.bank + entry.payout + entry.bonus.payout,
     });
     assert.deepEqual(await storage(page), home.progress);
-    await pressStoryKey(page, 'End');
-    await poll(async () => control(await snapshot(page), mission(first.id)).interactive, 'the Mission 1 replay on the Story map');
-    assert.equal((await openMission(page, first.id)).run.vehicleId, hatchbackId);
+    await revealMission(page, entry.id);
+    assert.equal((await openMission(page, entry.id)).run.vehicleId, hatchbackId);
   });
 });
 
@@ -1302,13 +1514,13 @@ test('Wider touch-capable driving offers the pad and brake and keeps keyboard in
 });
 
 for (const [width, height] of [[390, 600], [320, 568]]) {
-  test(`${width}×${height} leads all three opening drives to the target and clears both bends`, { timeout: 85000 }, async () => {
+  test(`${width}×${height} leads the opening drives to the target and clears both bends`, { timeout: 85000 }, async () => {
     await inBrowser(`mobile-markers-${width}`, { width, height, mobile: true }, async page => {
       await shot(page, `mobile-${width}-story`);
-      const opening = chapter.missions.slice(0, 3);
+      const { straightAndHouse: opening, house, bends } = openingRoutes();
       for (const opener of opening) {
         const { id, spawn, objective } = opener;
-        const houseMarker = id === 'C1-03';
+        const houseMarker = opener === house;
         const preview = await openMission(page, id);
         assert.equal(Boolean(object(preview, 'teaching-inset')), id === 'C1-01');
         assert.equal(object(preview, 'drive:steer'), undefined);
@@ -1335,7 +1547,7 @@ for (const [width, height] of [[390, 600], [320, 568]]) {
         assert.ok(await pixelSamples(page, screen, { kind: 'aqua', ...cue.position }) > 70);
         await assertOrangeBody(page, screen, car);
         if (id === 'C1-01') await verifyNeighborhood(page, view);
-        if (id !== 'C1-02') await shot(page, `mobile-${width}-${id.toLowerCase()}-edge-cue`);
+        if (id === 'C1-01' || houseMarker) await shot(page, `mobile-${width}-${id.toLowerCase()}-edge-cue`);
         await releaseBrake();
         if (id === 'C1-01' && width === 320) await shot(page, 'mobile-320-controls-neutral');
         if (id === 'C1-01' && width === 390) {
@@ -1349,27 +1561,26 @@ for (const [width, height] of [[390, 600], [320, 568]]) {
         const mark = visibleObjective(onRoad, { allowGlowOverlap: houseMarker });
         assert.equal(mark.label, 'world-destination');
         const markerOffset = mark.position.x - object(onRoad, 'player-car').position.x;
-        if (houseMarker) assert.ok(markerOffset > 4, 'The on-road marker is to the right of the lane center');
-        else assert.ok(Math.abs(markerOffset) < 4);
-        await assertWorldMarkerPixels(page, mark);
-        if (id !== 'C1-02') await shot(page, `mobile-${width}-${id.toLowerCase()}-drive`);
+        if (houseMarker) {
+          assert.ok(markerOffset > 4, 'The on-road marker is to the right of the lane center');
+        } else {
+          assert.ok(Math.abs(markerOffset) < 4);
+          await assertWorldMarkerPixels(page, mark);
+          if (id === 'C1-01') await shot(page, `mobile-${width}-${id.toLowerCase()}-drive`);
+        }
         const success = houseMarker ? await clearHouseMarker(page, opener, `mobile-${width}`, true) : await phase(page, 'success');
         assert.equal(object(success, 'drive:steer'), undefined);
         assert.equal(object(success, 'drive:brake'), undefined);
         if (id === 'C1-01') {
+          verifyMainSuccess(success);
           if (width === 390) await shot(page, 'mobile-390-success');
-          await page.click(action('bonus'));
-          verifyBonusArt(await phase(page, 'bonus-briefing'));
-          await shot(page, `mobile-${width}-bonus`);
-          await page.click(action('cancel-bonus'));
-          await phase(page, 'success');
         }
         await bank(page);
       }
       assert.deepEqual((await storage(page)).cleared, opening.map(({ id }) => id));
-      await captureFirstBend(page, `mobile-${width}`, true);
+      await captureFirstBend(page, `mobile-${width}`, true, bends[0]);
       await bank(page);
-      await captureFirstBend(page, `mobile-${width}`, true, chapter.missions[4]);
+      await captureFirstBend(page, `mobile-${width}`, true, bends[1], -1);
     });
   });
 }
@@ -1386,10 +1597,22 @@ async function turnAcrossStreet(page, target, tolerance = .105) {
   const direction = turn < 0 ? 'ArrowLeft' : 'ArrowRight';
   await page.key(direction, 'rawKeyDown');
   try {
-    await poll(async () => {
-      const view = await snapshot(page);
-      return view.phase === 'driving' && angleDifference(view.drive.player.heading, target) < tolerance;
-    }, `keyboard steering to ${target.toFixed(2)} radians`, 4200);
+    await page.read(({ target, tolerance }) => new Promise((resolve, reject) => {
+      const deadline = performance.now() + 4200;
+      function sample(time) {
+        const view = window.__getawayScene();
+        if (view.phase === 'driving') {
+          const delta = view.drive.player.heading - target;
+          if (Math.abs(Math.atan2(Math.sin(delta), Math.cos(delta))) < tolerance) {
+            resolve(true);
+            return;
+          }
+        }
+        if (time >= deadline) reject(new Error(`Keyboard steering did not reach ${target.toFixed(2)} radians`));
+        else requestAnimationFrame(sample);
+      }
+      requestAnimationFrame(sample);
+    }), { target, tolerance });
   } finally {
     await page.key(direction, 'keyUp');
     await liftBrake();
@@ -1400,16 +1623,219 @@ function waitForCondition(page, amount) {
   return poll(async () => (await snapshot(page)).drive?.damage === amount, `${amount} condition pips`, 3500);
 }
 
-for (const [width, height] of [[320, 568], [390, 600]]) {
-  test(`${width}×${height} contains live impact feedback inside the objective panel`, { timeout: 22000 }, async () => {
-    await inBrowser(`compact-impact-${width}`, { width, height, mobile: true }, async page => {
+async function parkAt(page, targetY, direction) {
+  await poll(async () => direction * ((await snapshot(page)).drive.player.y - targetY) >= 0,
+    `reach the frontage near y${targetY}`, 6500);
+  const liftBrake = await holdBrake(page, false);
+  try {
+    await poll(async () => (await snapshot(page)).drive.player.speed === 0, 'stop before aiming across the street');
+  } finally {
+    await liftBrake();
+  }
+}
+
+async function aimAtOpeningFacade(page, target = 0, approach = 1) {
+  await parkAt(page, 1352, -1);
+  await turnAcrossStreet(page, (approach > 0 ? 0 : Math.PI) + target, .045);
+}
+
+function eastSupport(player) {
+  return player.x + (Math.abs(Math.cos(player.heading)) * hatchback.length +
+    Math.abs(Math.sin(player.heading)) * hatchback.width) / 2;
+}
+
+function verifyEastFacade(hit, lane) {
+  const { player, damage } = hit.drive;
+  assert.equal(damage, damagedCondition);
+  assert.ok(bodyFits(lane, hatchback, player), 'the hull stays outside the painted facade');
+  assert.ok(player.y > 1297 && player.y < 1352, JSON.stringify(player));
+  assert.ok(eastSupport(player) > 177.5 && eastSupport(player) < 178, JSON.stringify(player));
+}
+
+test('an opening drive meets the visible closure and the seawall on separate runs', { timeout: 22000 }, async () => {
+  await inBrowser('physical-street-boundaries', { width: 390, height: 600, mobile: true }, async page => {
+    await openMission(page, 'C1-01');
+    await start(page);
+    await turnAcrossStreet(page, 0, .045);
+    await waitForCondition(page, damagedCondition);
+    const gate = await snapshot(page);
+    const edge = eastSupport(gate.drive.player);
+    assert.ok(edge > 169.1 && edge < 169.24, JSON.stringify(gate.drive.player));
+    assert.ok(object(gate, 'closure-sidewalk-fences').visible);
+    await shot(page, 'physical-closure-390');
+
+    await reload(page, 'home');
+    await openMission(page, 'C1-01');
+    await start(page);
+    await turnAcrossStreet(page, Math.PI / 2, .036);
+    await poll(async () => (await snapshot(page)).drive.damage === damagedCondition, 'the seawall hard contact', 8000);
+    const shore = (await snapshot(page)).drive.player;
+    const south = shore.y + (Math.abs(Math.sin(shore.heading)) * hatchback.length +
+      Math.abs(Math.cos(shore.heading)) * hatchback.width) / 2;
+    assert.ok(south > 1975.2 && south < 1975.4, JSON.stringify(shore));
+    await shot(page, 'physical-seawall-390');
+  });
+});
+
+for (const [width, height, target, direction, pull, wait] of [
+  [320, 568, 0, -1, 20, 450], [320, 568, .22, 1, 25, 0],
+  [320, 568, .22, -1, 155, 0], [320, 568, 0, 1, 155, 0],
+  [390, 600, 0, 1, 20, 450], [390, 600, -.22, -1, 25, 0],
+  [390, 600, -.22, 1, 155, 0], [390, 600, 0, -1, 155, 0],
+  [1200, 800, .22, -1, 0, 0], [1200, 800, -.22, 1, 0, 250],
+]) {
+  const mobile = pull > 0;
+  const mode = !mobile ? 'keyboard' : pull < 100 ? `${pull}px` : 'full';
+  // The reverse frontage lets both moderate steering directions turn toward the north corner.
+  const approach = mode.endsWith('px') && direction > 0 ? -1 : 1;
+  const name = `facade-${width}-${target ? 'corner' : 'frontal'}-${direction < 0 ? 'left' : 'right'}-${mode}`;
+  test(`${name} steers away with the brake released`, { timeout: 16000 }, async t => {
+    await inBrowser(name, { width, height, mobile }, async page => {
+      const world = JSON.parse(await readFile(new URL('../../src/content/world.json', import.meta.url), 'utf8'));
+      const lane = makeMap(world, chapter.missions[0].mapPieceIds, { driveOnLand: true });
       await openMission(page, 'C1-01');
       await start(page);
-      await turnAcrossStreet(page, 0);
+      await aimAtOpeningFacade(page, target, approach);
+      await waitForCondition(page, damagedCondition);
+      if (!target && approach > 0) verifyEastFacade(await snapshot(page), lane);
+      if (wait) await delay(wait);
+      const impact = await snapshot(page);
+      assert.equal(impact.input.brake, false);
+      const wallX = impact.drive.player.x;
+      assert.ok(approach > 0 ? wallX > 163 : wallX < 93, 'the car has crossed the curb into the facade');
+      assert.ok(bodyFits(lane, hatchback, impact.drive.player));
+      let lift;
+      if (mobile) {
+        const finger = await holdPoint(page, 'steer', 3);
+        await contact(page, 'touchStart', [finger]);
+        await moveContacts(page, { ...finger, x: finger.x + direction * pull });
+        lift = () => contact(page, 'touchEnd');
+      } else {
+        const key = direction < 0 ? 'ArrowLeft' : 'ArrowRight';
+        await page.key(key, 'rawKeyDown');
+        lift = () => page.key(key, 'keyUp');
+      }
+      const startedAt = performance.now();
+      let cleared;
+      try {
+        cleared = await poll(async () => {
+          const view = await snapshot(page);
+          assert.equal(view.phase, 'driving');
+          assert.equal(view.input.brake, false);
+          assert.equal(view.drive.damage, damagedCondition);
+          assert.ok(bodyFits(lane, hatchback, view.drive.player));
+          const steering = view.input.steering * direction;
+          if (mode.endsWith('px')) assert.ok(steering >= .28 && steering <= .75, `moderate pad output ${steering}`);
+          else assert.equal(steering, 1);
+          return approach * (wallX - view.drive.player.x) >= 8 && view.drive.player.speed >= 35 && view;
+        }, 'the car to pull eight units clear under its own power', 4800);
+      } finally {
+        await lift();
+      }
+      const elapsed = performance.now() - startedAt;
+      await poll(async () => {
+        const view = await snapshot(page);
+        assert.deepEqual(view.input, neutral);
+        assert.equal(view.drive.damage, damagedCondition);
+        return approach * (cleared.drive.player.x - view.drive.player.x) > 3 && view.drive.player.speed >= 35;
+      }, 'release to keep driving away from the facade', 1100);
+      await shot(page, name);
+      t.diagnostic(`${Math.abs(cleared.input.steering).toFixed(3)} steering cleared in ${(elapsed / 1000).toFixed(2)}s with two pips`);
+    });
+  });
+}
+
+const damageArtPaths = ['damaged', 'critical'].map(stage => `/assets/gameplay/canal-ward/cars/city-hatchback-${stage}.png`);
+const smokePuffs = view => view.scene.filter(node => node.label?.startsWith('engine-smoke:') && node.visible);
+
+function verifyDamageStage(view, stage, procedural = false) {
+  const prefix = procedural ? 'procedural-car-body' : 'city-hatchback';
+  const label = stage === 'healthy' ? (procedural ? prefix : `${prefix}-body`) :
+    (procedural ? `${prefix}-${stage}` : `${prefix}-${stage}-body`);
+  assert.equal(object(view, label)?.type, procedural ? 'Graphics' : 'Sprite', label);
+  assert.equal(object(view, label).ancestor, 'player-car');
+  assert.equal(object(view, 'engine-smoke').visible, stage !== 'healthy');
+  if (stage !== 'healthy') {
+    const labels = view.scene.map(node => node.label);
+    assert.ok(labels.indexOf('engine-smoke') < labels.indexOf('world-destination'));
+    assert.ok(smokePuffs(view).length >= 2, 'visible hood smoke');
+  }
+}
+
+async function waitForDamageStage(page, stage, procedural = false) {
+  const label = procedural ? `procedural-car-body-${stage}` : `city-hatchback-${stage}-body`;
+  const view = await poll(async () => {
+    const scene = await snapshot(page);
+    return object(scene, label)?.visible && scene;
+  }, `${stage} ${procedural ? 'procedural body' : 'hatchback texture'}`, 3500);
+  verifyDamageStage(view, stage, procedural);
+  return view;
+}
+
+test('A real high-speed turn leaves tire traces that stay fixed through pause and resize', { timeout: 16000 }, async () => {
+  await inBrowser('driving-tire-traces', { width: 960, height: 700 }, async page => {
+    await openMission(page, 'C1-01');
+    await start(page);
+    await poll(async () => (await snapshot(page)).drive.player.speed === hatchback.speed, 'cruise');
+    await page.key('ArrowRight', 'rawKeyDown');
+    try {
+      await poll(async () => {
+        const view = await snapshot(page);
+        return object(view, 'skid-marks').bounds.height > 16 &&
+          angleDifference(view.drive.player.heading, view.drive.player.travelHeading) > .24;
+      }, 'separate tire traces from committed steering', 1600);
+    } finally {
+      await page.key('ArrowRight', 'keyUp');
+    }
+    await page.press('Escape');
+    const paused = await phase(page, 'pause');
+    const tracks = object(paused, 'skid-marks').bounds;
+    assert.ok(tracks.width > 10 && tracks.height > 16);
+    await delay(140);
+    const held = await snapshot(page);
+    assert.deepEqual(held.drive.player, paused.drive.player);
+    assert.deepEqual(object(held, 'skid-marks').bounds, tracks);
+    for (const [width, height] of [[720, 640], [960, 700]]) {
+      await page.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+      const resized = await poll(async () => {
+        const view = await snapshot(page);
+        return view.width === width && view.height === height && view;
+      }, 'paused world to rebuild at the new viewport');
+      assert.equal(resized.phase, 'pause');
+      assert.deepEqual(resized.drive.player, paused.drive.player);
+      assert.ok(object(resized, 'skid-marks').bounds.height > 12);
+    }
+    assert.deepEqual(object(await snapshot(page), 'skid-marks').bounds, tracks);
+    await shot(page, 'desktop-tire-traces-paused');
+  });
+});
+
+for (const [width, height, mobile] of [[320, 568, true], [390, 600, true], [1200, 800, false]]) {
+  test(`${width}×${height} contains live impact feedback and shows repeat-hit damage stages`, { timeout: 30000 }, async t => {
+    await inBrowser(`impact-${width}`, { width, height, mobile }, async page => {
+      const world = JSON.parse(await readFile(new URL('../../src/content/world.json', import.meta.url), 'utf8'));
+      const lane = makeMap(world, chapter.missions[0].mapPieceIds, { driveOnLand: true });
+      await openMission(page, 'C1-01');
+      await start(page);
+      verifyDamageStage(await waitForHatchbackBody(page), 'healthy');
+      await shot(page, `damage-${width}-healthy`);
+      const before = await snapshot(page);
+      assert.equal(object(before, 'impact-body-chips').visible, false);
+      await traceImpact(page);
+      await aimAtOpeningFacade(page);
       const hit = await poll(async () => {
         const view = await snapshot(page);
-        return view.drive?.damage === damagedCondition && object(view, 'objective-incident')?.visible && view;
-      }, 'a real road impact to show live condition feedback');
+        return view.drive?.damage === damagedCondition && object(view, 'objective-incident')?.visible &&
+          object(view, 'impact-sparks')?.visible && view;
+      }, 'a real facade impact to show live condition feedback');
+      verifyEastFacade(hit, lane);
+      const crossing = (await page.read(() => window.beforeImpact)).filter(({ player }) => eastSupport(player) > 166.4);
+      assert.ok(crossing.length > 0 && crossing.every(({ sparks }) => !sparks),
+        'the car crosses the open curb before the one-pip facade hit');
+      assert.ok(object(hit, 'impact-body-chips').visible);
+      await page.screenshot(join(evidence, `impact-${width}-body-chips.png`));
+      const { bounds: sparkBounds } = object(hit, 'impact-sparks');
+      assert.ok(sparkBounds.width > 3 && sparkBounds.height > 3, 'The facade impact paints a compact burst');
       const panel = object(hit, 'hud-panel:Objective');
       assert.equal(panel.type, 'Graphics');
       assert.equal(object(hit, 'objective-text').text, 'Reach the marker');
@@ -1424,70 +1850,199 @@ for (const [width, height] of [[320, 568], [390, 600]]) {
       }
       verifyHud(hit);
       await shot(page, `compact-${width}-impact-hud`);
+      await poll(async () => !object(await snapshot(page), 'impact-sparks').visible, 'the spark burst to expire', 1100);
+      await checkImpactTrace(t, page, before);
+      assert.equal((await snapshot(page)).drive.damage, damagedCondition);
+      const damaged = await waitForDamageStage(page, 'damaged');
+      await shot(page, `damage-${width}-damaged`);
+      await turnAcrossStreet(page, Math.PI - .10);
+      await poll(async () => {
+        const view = await snapshot(page);
+        const { player } = view.drive;
+        if (player.speed < hatchback.speed * .60 || view.drive.damage !== damagedCondition) return false;
+        const { x, y } = object(view, 'player-car').position;
+        return smokePuffs(view).some(({ position }) =>
+          (position.x - x) * Math.cos(player.travelHeading) + (position.y - y) * Math.sin(player.travelHeading) < -5);
+      }, 'moving smoke to trail behind the hatchback');
+      await shot(page, `damage-${width}-moving-smoke`);
+      await waitForCondition(page, 1);
+      const releaseBrake = await holdBrake(page, mobile);
+      try {
+        const critical = await waitForDamageStage(page, 'critical');
+        assert.ok(smokePuffs(critical).length > smokePuffs(damaged).length);
+        const pose = ({ drive: { player } }) => [player.x, player.y, player.heading, player.speed];
+        let lastPose;
+        const stationary = await poll(async () => {
+          const view = await snapshot(page);
+          const current = pose(view);
+          const settled = current[3] === 0 && lastPose?.every((value, index) => value === current[index]);
+          lastPose = current;
+          return settled && view;
+        }, 'critically damaged car and impact yaw to settle with the brake held');
+        assert.ok(bodyFits(lane, hatchback, stationary.drive.player), 'the recovered body stays clear of the opposite facade');
+        t.diagnostic(`Two pips at ${JSON.stringify(pose(hit))}; one pip settled at ${JSON.stringify(pose(stationary))}`);
+        await poll(async () => {
+          const view = await snapshot(page);
+          assert.deepEqual(pose(view), pose(stationary));
+          return JSON.stringify(smokePuffs(view)) !== JSON.stringify(smokePuffs(stationary));
+        }, 'hood smoke to move while the car is stopped');
+        await shot(page, `damage-${width}-critical-idle`);
+        await page.press('Escape');
+        const paused = await phase(page, 'pause');
+        const frozenPuffs = smokePuffs(paused);
+        assert.ok(frozenPuffs.length >= 5);
+        await delay(180);
+        assert.deepEqual(smokePuffs(await snapshot(page)), frozenPuffs);
+        await shot(page, `damage-${width}-paused`);
+      } finally {
+        await releaseBrake();
+      }
     });
   });
 }
 
-test('An authored M1 bonus wreck loses the haul, preserves the main clear, and supports keyboard replay', { timeout: 45000 }, async () => {
-  await inBrowser('bonus-wreck', { width: 720, height: 640 }, async page => {
+test('reduced motion leaves the camera on its base follow while impact fragments still draw', { timeout: 18000 }, async t => {
+  await inBrowser('impact-reduced-motion', { width: 390, height: 600, mobile: true }, async page => {
+    await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+    assert.equal(await page.read(() => matchMedia('(prefers-reduced-motion: reduce)').matches), true);
+    await openMission(page, 'C1-01');
+    const before = await start(page);
+    await traceImpact(page);
+    await aimAtOpeningFacade(page);
+    const hit = await waitForCondition(page, 2);
+    assert.ok(hit);
+    await page.screenshot(join(evidence, 'impact-reduced-motion-body-chips.png'));
+    await checkImpactTrace(t, page, before, true);
+  });
+});
+
+test('pausing and resizing an active impact keeps its exact world particle frame', { timeout: 18000 }, async () => {
+  await inBrowser('paused-impact', { width: 390, height: 600, mobile: true }, async page => {
     await openMission(page, 'C1-01');
     await start(page);
-    await turnAcrossStreet(page, 0);
-    await waitForCondition(page, damagedCondition);
-    await turnAcrossStreet(page, Math.PI);
-    await poll(async () => {
-      const drive = (await snapshot(page)).drive;
-      return Math.abs(drive.player.x - drive.objective.destination.x) < 16;
-    }, 'car aligned near the center of the road');
-    const { spawn, objective: { destination } } = chapter.missions[0];
-    const legs = Math.ceil((spawn.y - destination.y) / 240);
-    for (let legsLeft = legs; legsLeft > 0; legsLeft -= 1) {
-      await page.key('ArrowDown', 'rawKeyDown');
-      await poll(async () => Math.abs((await snapshot(page)).drive.player.speed) < 1, 'brake before aiming up the street');
-      const { player } = (await snapshot(page)).drive;
-      const nextY = destination.y + (player.y - destination.y) * (legsLeft - 1) / legsLeft;
-      await turnAcrossStreet(page, Math.atan2(nextY - player.y, destination.x - player.x), .065);
-      if (legsLeft > 1) {
-        await poll(async () => {
-          const view = await snapshot(page);
-          assert.equal(view.drive.damage, damagedCondition, 'The car keeps its one impact on the way to the main finish');
-          return view.drive.player.y <= nextY;
-        }, 'drive to the next point on the opening street');
-      }
+    await aimAtOpeningFacade(page);
+    await poll(async () => object(await snapshot(page), 'impact-body-chips').visible, 'the first body chips');
+    await page.press('Escape');
+    const paused = await phase(page, 'pause');
+    function geometry(view) {
+      const nodes = ['world-camera', 'impact-sparks', 'impact-body-chips'].map(label => object(view, label));
+      assert.ok(nodes[1].visible && nodes[2].visible);
+      return nodes.map(({ position, bounds }) => ({ position, bounds }));
     }
-    await phase(page, 'success');
-    await assertClear(page, 0, { ...pendingMain, damage: damagedCondition });
+    const frame = geometry(paused);
+    await delay(220);
+    assert.deepEqual(geometry(await snapshot(page)), frame);
+    for (const [width, height] of [[320, 568], [390, 600]]) {
+      await page.send('Emulation.setDeviceMetricsOverride', {
+        width, height, deviceScaleFactor: 1, mobile: true, screenWidth: width, screenHeight: height,
+      });
+      const resized = await poll(async () => {
+        const view = await snapshot(page);
+        return view.width === width && view.height === height && view;
+      }, 'paused impact to rebuild for the viewport');
+      assert.equal(resized.phase, 'pause');
+      assert.deepEqual(resized.drive.player, paused.drive.player);
+      geometry(resized);
+    }
+    assert.deepEqual(geometry(await snapshot(page)), frame);
+    await page.press('Escape');
+    await phase(page, 'driving');
+    await poll(async () => !object(await snapshot(page), 'impact-body-chips').visible, 'the resumed burst to expire');
+  });
+});
+
+test('Missing optional damage textures preserve boot and use two crumpled Hatchback bodies', { timeout: 26000 }, async () => {
+  const withoutArt = gameServer();
+  const [serve] = withoutArt.listeners('request');
+  withoutArt.removeListener('request', serve);
+  const requested = new Set();
+  withoutArt.on('request', (request, response) => {
+    if (damageArtPaths.includes(request.url)) {
+      requested.add(request.url);
+      response.writeHead(404).end();
+    } else serve(request, response);
+  });
+  withoutArt.listen(0, '127.0.0.1');
+  await once(withoutArt, 'listening');
+  const base = `http://127.0.0.1:${withoutArt.address().port}`;
+  let page;
+  try {
+    page = await openPage(browser.connection, base + '/?observe=1');
+    await phase(page, 'home');
+    await openMission(page, 'C1-01');
+    await start(page);
+    verifyDamageStage(await waitForHatchbackBody(page), 'healthy');
+    await aimAtOpeningFacade(page);
+    await waitForCondition(page, 2);
+    await turnAcrossStreet(page, Math.PI - .10);
+    const damaged = await waitForDamageStage(page, 'damaged', true);
+    await shot(page, 'damage-missing-art-damaged');
+    await waitForCondition(page, 1);
+    const critical = await waitForDamageStage(page, 'critical', true);
+    const damagedNose = object(damaged, 'procedural-car-body-damaged').bounds;
+    const criticalNose = object(critical, 'procedural-car-body-critical').bounds;
+    assert.ok(criticalNose.width < damagedNose.width, 'the crumpled nose shortens at critical condition');
+    await shot(page, 'damage-missing-art-critical');
+    assert.deepEqual(requested, new Set(damageArtPaths));
+    const expectedErrors = new Set(damageArtPaths.map(path => `HTTP 404 ${base}${path}`));
+    assert.deepEqual(page.errors.filter(error => !expectedErrors.has(error)), []);
+  } finally {
+    try {
+      await page?.close();
+    } finally {
+      const closed = once(withoutArt, 'close');
+      withoutArt.close();
+      withoutArt.closeAllConnections();
+      await closed;
+    }
+  }
+});
+
+test('An isolated legacy C1-10 bonus wreck loses the haul, preserves the main clear, and supports keyboard replay', { timeout: 26000 }, async () => {
+  await inLegacyBonusBrowser('bonus-wreck', { width: 720, height: 640 }, async (page, staged) => {
+    const entry = staged.missions[9];
+    const cleared = staged.missions.slice(0, 10).map(({ id }) => id);
+    const pending = { ...pendingMain, missionId: entry.id, haul: entry.payout, damage: damagedCondition, firstClear: true };
+    await installSave(page, { version: 1, bank: 0, cleared, ownedVehicleIds: [hatchbackId], pending });
+    await assertClear(page, 0, pending, cleared);
     await page.click(action('bonus'));
     await phase(page, 'bonus-briefing');
     const active = await start(page);
     assert.equal(active.run.vehicleId, hatchbackId);
     assert.equal(active.drive.damage, damagedCondition);
-    await assertClear(page, 0, null);
+    verifyDamageStage(await waitForDamageStage(page, 'damaged'), 'damaged');
+    await shot(page, 'damage-authored-bonus-carry');
+    await assertClear(page, 0, null, cleared);
+    await parkAt(page, 1352, -1);
     for (let remaining = damagedCondition - 1; remaining >= 0; remaining -= 1) {
       const heading = (damagedCondition - remaining) % 2 ? .14 : Math.PI - .14;
       await turnAcrossStreet(page, heading);
       await waitForCondition(page, remaining);
     }
-    const failed = await phase(page, 'failure');
+    await phase(page, 'failure');
+    const failed = await poll(async () => {
+      const view = await snapshot(page);
+      return view.modal === 'failure' && view;
+    }, 'the failure postcard to appear after the loss shot');
     verifyDialog(failed, ['Replay', 'Back to menu']);
-    assert.deepEqual(failed.failure, { reason: 'wrecked', lost: 100, bonus: true });
-    assert.match(object(failed, 'card-copy').text, /wreck.*\$100.*main job.*complete/i);
+    assert.deepEqual(failed.failure, { reason: 'wrecked', lost: entry.payout, bonus: true });
+    assert.ok(object(failed, 'card-copy').text.includes(`You lost ${money(entry.payout)}. Your main job is still complete.`));
     assert.ok(object(failed, 'failure-art:wrecked').visible);
     await shot(page, 'bonus-wrecked');
     await page.press('Tab');
     assert.equal((await snapshot(page)).focus, action('replay'));
     await page.press('Enter');
-    assert.equal((await phase(page, 'briefing')).run.missionId, 'C1-01');
+    assert.equal((await phase(page, 'briefing')).run.missionId, entry.id);
     const replay = await start(page);
     assert.equal(replay.run.vehicleId, hatchbackId);
     assert.equal(replay.drive.damage, hatchback.maxDamage);
+    verifyDamageStage(await waitForHatchbackBody(page), 'healthy');
     await page.press('Escape');
     await phase(page, 'pause');
     await page.click(action('home'));
-    assertNextMission(await phase(page, 'home'), 0);
+    await phase(page, 'home');
     await reload(page, 'home');
-    await assertClear(page, 0, null);
-    assertNextMission(await snapshot(page), 0);
+    await assertClear(page, 0, null, cleared);
   });
 });
 
@@ -1523,15 +2078,13 @@ function assertStoryBottom(view) {
   assert.ok(first.interactive && first.visible);
   assert.equal(first.alpha, 1);
   assert.ok(first.bounds.y >= story.y && first.bounds.y + first.bounds.height < story.y + story.height);
-  assert.equal(control(view, mission('C1-21')).visible, false);
+  assert.equal(control(view, mission(chapter.missions.at(-1).id)).visible, false);
   assert.equal(object(view, 'district:neon-strip').visible, false);
   const roads = view.scene.filter(node => node.label === 'route-road');
   const dots = view.scene.filter(node => node.label === 'route-dots');
   assert.equal(roads.length, 1);
   assert.equal(dots.length, 1);
-  const [a, b] = view.scene.filter(node => node.label === 'map-tile');
-  const band = b.position.y - a.position.y;
-  const approachEnd = first.bounds.y + first.bounds.height / 2 + band * .075 + 12;
+  const approachEnd = first.bounds.y + first.bounds.height / 2 + 10;
   for (const { bounds } of [...roads, ...dots]) {
     assert.ok(bounds.y + bounds.height < approachEnd, 'The route must end at Mission 1 after its final approach');
   }
@@ -1541,7 +2094,9 @@ function assertStoryTop(view) {
   assert.equal(view.scroll.offset, view.scroll.min);
   assert.ok(object(view, 'district:neon-strip').visible);
   assert.ok(view.scene.some(entry => entry.text === 'District locked · Unavailable' && entry.visible));
-  assert.ok(control(view, mission('C1-21')).visible);
+  const plaque = object(view, 'district-status').bounds;
+  assert.ok(plaque.x >= 0 && plaque.x + plaque.width <= view.width);
+  assert.ok(control(view, mission(chapter.missions.at(-1).id)).visible);
   assert.equal(control(view, mission('C1-01')).visible, false);
 }
 
@@ -1551,8 +2106,8 @@ test('Story clamps real wheel, touch, and keyboard input at Mission 1 and reache
     const { min, max } = startView.scroll;
     assertStoryBottom(startView);
     const missions = startView.controls.filter(item => item.action === 'open');
-    assert.equal(missions.length, 21);
-    assert.equal(new Set(missions.map(item => item.id)).size, 21);
+    assert.equal(missions.length, chapter.missions.length);
+    assert.equal(new Set(missions.map(item => item.id)).size, chapter.missions.length);
     assert.equal(missions.filter(item => item.enabled).length, 1);
     assert.equal(object(startView, 'district:neon-strip').type, 'Container');
     assert.equal(startView.controls.some(item => item.id === 'district:neon-strip'), false);
@@ -1647,15 +2202,23 @@ test('Story clamps real wheel, touch, and keyboard input at Mission 1 and reache
     await page.press('Escape');
     assert.equal((await phase(page, 'home')).focus, mission('C1-01'));
 
-    for (const [slug, title, content] of [
-      ['garage', 'Garage', /City Hatchback/],
-      ['shop', 'Shop', /unavailable/i],
-      ['daily', 'Daily Missions', /unavailable/i],
+    await page.click('nav:garage');
+    const garage = await phase(page, 'garage');
+    assert.equal(object(garage, 'garage-title').text, 'GARAGE');
+    assert.match(object(garage, 'garage-vehicle-name').text, /City Hatchback/);
+    assert.ok(control(garage, 'garage:story').interactive);
+    await shot(page, 'mobile-390-garage');
+    await page.click('garage:story');
+    await phase(page, 'home');
+
+    for (const [slug, title] of [
+      ['shop', 'Shop'],
+      ['daily', 'Daily Missions'],
     ]) {
       await page.click(`nav:${slug}`);
       const view = await phase(page, slug);
       assert.equal(object(view, 'menu-title').text, title);
-      assert.match(object(view, slug === 'garage' ? 'owned-vehicle' : 'unavailable').text, content);
+      assert.match(object(view, 'unavailable').text, /unavailable/i);
       assert.ok(control(view, `nav:${slug}`).selected && control(view, `nav:${slug}`).role === 'tab');
       await shot(page, `mobile-390-${slug}`);
     }
@@ -1670,6 +2233,11 @@ test('Widescreen Story keeps its backdrop stationary, art joins smooth, and fini
     assert.deepEqual([home.width, home.height], [1200, 800]);
     assertStoryBottom(home);
     const { min, max } = home.scroll;
+    const { tiles: guide } = await page.read(async () => {
+      const response = await fetch('/assets/ui/story/canal-ward-route.json');
+      return response.json();
+    });
+    assert.equal(guide.length, 4);
     const sourceAspect = await page.read(async () => {
       const response = await fetch('/assets/ui/palmera-bay.jpg');
       const bitmap = await createImageBitmap(await response.blob());
@@ -1678,7 +2246,35 @@ test('Widescreen Story keeps its backdrop stationary, art joins smooth, and fini
       return aspect;
     });
     const near = (actual, expected, message) => assert.ok(Math.abs(actual - expected) < .01, `${message}: ${actual} ≈ ${expected}`);
+    function checkRegistration(view) {
+      const w = Math.min(view.width, 720);
+      const left = (view.width - w) / 2;
+      const scale = w / guide[0].width;
+      const tiles = view.scene.filter(node => node.label === 'map-tile');
+      assert.equal(tiles.length, guide.length);
+      let y = 0;
+      const stops = [];
+      for (const [index, tile] of guide.entries()) {
+        const sprite = tiles[index];
+        assert.equal(sprite.ancestor, 'story-tile:' + tile.id);
+        assert.equal(sprite.type, 'Sprite');
+        near(sprite.bounds.x, left, 'Foreground art stays centered');
+        near(sprite.bounds.y, y * scale - view.scroll.offset, 'Tile uses its cumulative native Y');
+        near(sprite.bounds.width, tile.width * scale, 'Foreground art uses native width');
+        near(sprite.bounds.height, tile.height * scale, 'Foreground art keeps its aspect ratio');
+        for (const point of tile.road) if (point.stop === 'mission') stops.push({ x: point.x, y: y + point.y });
+        y += tile.height;
+      }
+      for (const [index, { id }] of chapter.missions.entries()) {
+        const fraction = index / Math.max(1, chapter.missions.length - 1);
+        const stop = stops[Math.round((1 - fraction) * (stops.length - 1))];
+        const pin = view.scene.find(node => node.label === 'mission-pin' && node.ancestor === mission(id));
+        near(pin.position.x, left + stop.x * scale, `${id} pin on road X`);
+        near(pin.position.y, stop.y * scale - view.scroll.offset, `${id} pin on road Y`);
+      }
+    }
     async function checkLayout(view) {
+      checkRegistration(view);
       const background = object(view, 'story-background');
       const mask = object(view, 'story-map-mask');
       const dragBounds = control(view, 'story-map').bounds;
@@ -1693,13 +2289,6 @@ test('Widescreen Story keeps its backdrop stationary, art joins smooth, and fini
       assert.ok(background.bounds.x <= 0 && background.bounds.y <= 0);
       assert.ok(background.bounds.x + background.bounds.width >= view.width);
       assert.ok(background.bounds.y + background.bounds.height >= view.height);
-      const tiles = view.scene.filter(node => node.label === 'map-tile');
-      const band = tiles[1].position.y - tiles[0].position.y;
-      for (const { type, bounds } of tiles.filter(node => node.visible)) {
-        assert.equal(type, 'Sprite');
-        near(bounds.width, (band + 112) * sourceAspect, 'Foreground art scales equally in both axes');
-        near(bounds.x + bounds.width / 2, view.width / 2, 'Foreground art stays centered');
-      }
       if (left >= 40) {
         const request = { kind: 'vertical-joins', columns: [left, left + mapWidth], y: 222, height: 455 };
         const pixels = await page.pixels();
@@ -1723,7 +2312,9 @@ test('Widescreen Story keeps its backdrop stationary, art joins smooth, and fini
         return view.width === width && view.height === height;
       }, `Story to resize to ${width} × ${height}`);
       await settle(page);
-      return snapshot(page);
+      const view = await snapshot(page);
+      checkRegistration(view);
+      return view;
     }
     await settle(page);
     const mask = await checkLayout(home);
@@ -1733,23 +2324,25 @@ test('Widescreen Story keeps its backdrop stationary, art joins smooth, and fini
     assertStoryBottom(await snapshot(page));
     assert.ok(still.equals(await page.pixels()), 'A clamped desktop wheel keeps the bottom picture fixed');
 
-    const [firstTile, secondTile] = home.scene.filter(node => node.label === 'map-tile');
-    const band = secondTile.position.y - firstTile.position.y;
-    const internalJoin = band - 360;
-    await moveMap(page, internalJoin);
-    const before = await page.pixels();
-    for (const [x, width] of [[0, mask.x], [mask.x + mask.width, mask.x]]) {
-      const wing = await pixelSamples(page, still, { kind: 'shift', x, width, y: 160, height: 480, dy: 0, next: before.toString('base64') });
-      assert.equal(wing.mean, 0, 'Artwork outside the mask stays stationary while the map scrolls');
+    let seamY = 0;
+    for (const [index, tile] of guide.slice(0, -1).entries()) {
+      seamY += tile.height * mask.width / tile.width;
+      const internalJoin = seamY - 360;
+      await moveMap(page, internalJoin);
+      const before = await page.pixels();
+      for (const [x, width] of [[0, mask.x], [mask.x + mask.width, mask.x]]) {
+        const wing = await pixelSamples(page, still, { kind: 'shift', x, width, y: 160, height: 480, dy: 0, next: before.toString('base64') });
+        assert.equal(wing.mean, 0, 'Artwork outside the mask stays stationary while the map scrolls');
+      }
+      await wheel(page, 2);
+      await atOffset(page, internalJoin + 2);
+      const adjacent = await pixelSamples(page, before, {
+        kind: 'shift', x: mask.x + 100, width: mask.width - 200, y: 295, height: 190, dy: 2,
+        next: (await page.pixels()).toString('base64'),
+      });
+      assert.ok(adjacent.mismatch < .009 && adjacent.mean < 1.05, `Visible reset at art join ${index + 1}: ${JSON.stringify(adjacent)}`);
+      await shot(page, `desktop-story-internal-join-${index + 1}`);
     }
-    await wheel(page, 2);
-    await atOffset(page, internalJoin + 2);
-    const after = await page.pixels();
-    const adjacent = await pixelSamples(page, before, {
-      kind: 'shift', x: mask.x + 100, width: mask.width - 200, y: 295, height: 190, dy: 2, next: after.toString('base64'),
-    });
-    assert.ok(adjacent.mismatch < .009 && adjacent.mean < 1.05, `Visible reset at an internal art join: ${JSON.stringify(adjacent)}`);
-    await shot(page, 'desktop-story-internal-join');
 
     await wheel(page, -9999);
     await atOffset(page, min);

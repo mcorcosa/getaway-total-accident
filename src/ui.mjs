@@ -1,14 +1,16 @@
 import { Rectangle } from '../vendor/pixi.mjs';
+import { browseGarage, garageView, newGarageSelection } from './garage.mjs';
+import { advanceLossClock, markLossHeadline } from './renderer.mjs';
 import { startDrive } from './simulation.mjs';
 import { vehicles } from './vehicles.mjs';
-import { showCard } from './pixi/card.mjs';
+import { failureHeadline, showCard } from './pixi/card.mjs';
 import { showDrive } from './pixi/drive.mjs';
 import { showMenu } from './pixi/menu.mjs';
 import { button, clamp, clear, colors, graphics, group, panel, text } from './pixi/primitives.mjs';
 
 const menus = new Set(['home', 'garage', 'shop', 'daily']);
 const dialogs = new Set(['briefing', 'pause', 'success', 'failure', 'bonus-briefing']);
-const escapeAction = { driving: 'pause', pause: 'resume', briefing: 'home', 'bonus-briefing': 'cancel-bonus', failure: 'home' };
+const escapeAction = { driving: 'pause', pause: 'resume', briefing: 'home', 'bonus-briefing': 'cancel-bonus', failure: 'home', garage: 'home' };
 const statusInput = new WeakMap();
 const steeringDeadZone = 7;
 const touchDeadZone = 9;
@@ -82,6 +84,7 @@ export function statusScene(app, title, detail, fixtureLink) {
 
 export function gameUI(app, content, textures, game, effects) {
   const { stage, canvas } = app;
+  const storyCanvasLabel = canvas.getAttribute('aria-label');
   const { state } = game;
   const scroll = { offset: 0, min: null, max: null };
   const swipe = new Set();
@@ -91,14 +94,48 @@ export function gameUI(app, content, textures, game, effects) {
   let lastMission;
   let knownClear = -1;
   let map;
-  let drawDrive;
+  let driveView;
   let controls;
   let focus = null;
   let focusRing;
   let vehicleOpen = false;
+  let garageSelection = newGarageSelection();
   let notice = '';
   let wasCleared = false;
   let staticDrive;
+  let loss;
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+
+  function holdingLoss() {
+    return state.phase === 'failure' && Boolean(loss && !loss.complete);
+  }
+
+  function lossFrame() {
+    const progress = reducedMotion.matches ? 1 : loss.progress;
+    return { progress, headline: progress >= 1 && !loss.complete };
+  }
+
+  function suspendLoss() {
+    if (holdingLoss()) loss.last = undefined;
+  }
+
+  function presented(now) {
+    if (state.phase === 'driving') {
+      driveView?.presented(document.hidden || document.activeElement !== canvas ? undefined : now);
+    }
+    if (!holdingLoss() || document.hidden) return;
+    loss.last ??= now;
+    if (lossFrame().headline) markLossHeadline(loss, now);
+  }
+
+  function advanceLoss(now) {
+    if (!holdingLoss()) return;
+    if (document.hidden) return suspendLoss();
+    if (advanceLossClock(loss, now)) {
+      loss.complete = true;
+      show();
+    } else draw(effects.input());
+  }
 
   function focusCanvas() {
     if (document.activeElement !== canvas) canvas.focus({ preventScroll: true });
@@ -175,6 +212,14 @@ export function gameUI(app, content, textures, game, effects) {
 
   function show(preserve = false) {
     const { phase, run } = state;
+    if (phase !== previous && (phase === 'garage' || previous === 'garage')) {
+      canvas.setAttribute('aria-label', phase === 'garage' ? 'Garage. Tab moves between game controls.' : storyCanvasLabel);
+    }
+    if (phase !== 'failure') loss = undefined;
+    else if (loss?.failure !== state.failure || loss?.drive !== run.drive) {
+      loss = { failure: state.failure, drive: run.drive, progress: 0, hold: 0 };
+    }
+    const locked = holdingLoss();
     const size = { width: app.screen.width, height: app.screen.height };
     if (run) {
       lastMission = run.mission.id;
@@ -182,22 +227,31 @@ export function gameUI(app, content, textures, game, effects) {
     }
     if (phase !== previous && phase !== 'briefing') vehicleOpen = false;
     clear(stage);
-    stage.eventMode = 'static';
+    stage.eventMode = locked ? 'none' : 'static';
     stage.hitArea = new Rectangle(0, 0, size.width, size.height);
     controls = [];
     map = null;
-    drawDrive = null;
+    driveView = null;
 
     if (menus.has(phase)) {
       const root = group(stage, `menu:${phase}`);
-      map = showMenu(root, textures, content, phase, state.progress, size, controls, scroll);
+      const garage = phase === 'garage' ? {
+        view: garageView(state.progress, garageSelection), invalidate: effects.invalidate,
+        browse(action, value) {
+          const next = browseGarage(state.progress, garageSelection, action, value);
+          if (next === garageSelection) return;
+          garageSelection = next;
+          show(true);
+        },
+      } : undefined;
+      map = showMenu(root, textures, content, phase, state.progress, size, controls, scroll, garage);
     } else {
       if (phase !== 'briefing') {
         if (!run.drive && (!staticDrive || phase !== previous && previous === 'home')) {
           staticDrive = startDrive(run.mission, game.mapFor(run.mission.id), vehicles[run.vehicleId], run.damage);
         }
         const drive = run.drive ?? staticDrive;
-        const base = group(stage, 'drive-scene');
+        const base = group(stage, loss ? 'loss-scene' : 'drive-scene');
         const active = phase === 'driving';
         const touch = size.width < 680 || effects.hasTouchInput();
         let safeArea;
@@ -206,10 +260,11 @@ export function gameUI(app, content, textures, game, effects) {
           const inset = edge => parseFloat(style.getPropertyValue(`--drive-safe-${edge}`)) || 0;
           safeArea = { left: inset('left'), right: inset('right'), bottom: inset('bottom') };
         }
-        drawDrive = showDrive(base, drive, size, active ? controls : null, { touch, safeArea });
+        const cinematic = loss && { title: failureHeadline(state.failure.reason), frame: lossFrame };
+        driveView = showDrive(base, drive, size, active ? controls : null, { touch, safeArea, loss: cinematic });
         if (!active) base.eventMode = 'none';
       }
-      if (dialogs.has(phase)) {
+      if (dialogs.has(phase) && !locked) {
         const root = group(stage, `dialog:${phase}`);
         showCard(root, textures, content, game, size, controls, { vehicleOpen, toggleVehicle, chooseVehicle });
       }
@@ -217,7 +272,7 @@ export function gameUI(app, content, textures, game, effects) {
 
     controls.forEach(bindControl);
     const noticeLayer = group(stage, 'save-status');
-    if (notice) {
+    if (notice && !locked) {
       const width = Math.min(size.width - 16, 400);
       const x = size.width - width - 8;
       const copy = text(noticeLayer, notice, x + 10, 9, { size: 13, width: width - 20, label: 'save-notice' });
@@ -226,6 +281,11 @@ export function gameUI(app, content, textures, game, effects) {
     }
     focusRing = graphics(stage, 'keyboard-focus');
     if (phase !== previous && !preserve) focus = null;
+    if (phase === 'garage' && previous !== 'garage') focus = 'garage:story';
+    if (phase === 'garage' && focus && !controls.some(item => item.enabled && item.id === focus)) {
+      focus = `garage:tab:${garageSelection.tab}`;
+    }
+    if (phase === 'home' && previous === 'garage') focus = 'nav:garage';
     if (map) {
       const count = state.progress.cleared.length;
       const initial = knownClear < 0;
@@ -251,7 +311,7 @@ export function gameUI(app, content, textures, game, effects) {
   }
 
   function draw(input) {
-    drawDrive?.(input, drivingPointers.get('steer')?.offset);
+    driveView?.draw(input, drivingPointers.get('steer')?.offset);
     effects.invalidate();
   }
 
@@ -270,6 +330,7 @@ export function gameUI(app, content, textures, game, effects) {
   }
 
   function key(event) {
+    if (holdingLoss()) return true;
     const { code, repeat } = event;
     if (code === 'Escape' && vehicleOpen) {
       if (!repeat) toggleVehicle();
@@ -302,7 +363,9 @@ export function gameUI(app, content, textures, game, effects) {
     if (control?.role === 'tab' && ['ArrowLeft', 'ArrowRight'].includes(code)) {
       const tabs = enabled.filter(item => item.role === 'tab');
       const i = tabs.indexOf(control);
-      focusOn(tabs[(i + (code === 'ArrowLeft' ? -1 : 1) + tabs.length) % tabs.length].id);
+      const tab = tabs[(i + (code === 'ArrowLeft' ? -1 : 1) + tabs.length) % tabs.length];
+      focusOn(tab.id);
+      if (state.phase === 'garage') activate(tab);
       return true;
     }
     if (map) {
@@ -365,10 +428,14 @@ export function gameUI(app, content, textures, game, effects) {
     scrollMapTo(scroll.offset + event.deltaY * multiplier);
   }, { passive: false });
   canvas.addEventListener('focus', () => { if (focusRing) drawFocus(); effects.invalidate(); });
-  canvas.addEventListener('blur', () => { if (focusRing) drawFocus(); effects.invalidate(); });
+  canvas.addEventListener('blur', () => {
+    driveView?.presented?.();
+    if (focusRing) drawFocus();
+    effects.invalidate();
+  });
 
   return {
-    show, draw, key, release,
+    show, draw, key, release, holdingLoss, advanceLoss, suspendLoss, presented,
     steeringInput: () => drivingPointers.get('steer')?.offset,
     *heldDirections() {
       for (const { direction } of drivingPointers.values()) {
@@ -377,6 +444,6 @@ export function gameUI(app, content, textures, game, effects) {
     },
     cancel() { drag = undefined; swipe.clear(); drivingPointers.clear(); },
     notice(value) { notice = value; },
-    observation: () => ({ controls, focus, scroll, modal: dialogs.has(state.phase) ? state.phase : null }),
+    observation: () => ({ controls, focus, scroll, modal: dialogs.has(state.phase) && !holdingLoss() ? state.phase : null }),
   };
 }

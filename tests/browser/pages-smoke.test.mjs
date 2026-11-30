@@ -12,6 +12,7 @@ const artifact = new URL('../../dist-pages/', import.meta.url);
 const prefix = '/getaway-total-accident/';
 const hatchbackId = 'city-hatchback';
 const hatchbackArt = 'assets/gameplay/canal-ward/cars/city-hatchback.png';
+const damagedArt = ['damaged', 'critical'].map(stage => `assets/gameplay/canal-ward/cars/city-hatchback-${stage}.png`);
 const types = {
   '.html': 'text/html; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
@@ -19,13 +20,14 @@ const types = {
   '.json': 'application/json; charset=utf-8',
   '.jpg': 'image/jpeg',
   '.png': 'image/png',
+  '.webp': 'image/webp',
 };
 const expectedRequests = [
   '', 'src/app.mjs', 'src/styles.css', 'vendor/pixi.mjs',
   'src/content/chapter1.json', 'src/content/world.json',
   'assets/ui/palmera-bay.jpg', 'assets/ui/postcards/first-job.jpg',
   'assets/ui/postcards/canal-ward.jpg', 'assets/ui/postcards/success.jpg',
-  'assets/ui/postcards/bonus.jpg', hatchbackArt,
+  'assets/ui/postcards/bonus.jpg', hatchbackArt, ...damagedArt,
 ];
 
 function pagesServer(responses) {
@@ -80,10 +82,12 @@ test('Pages project URL serves Chapter 1 and banks an authored Mission 1 clear',
   ]) {
     assert.equal((await fetch(origin + path)).status, 404, path);
   }
-  const hatchback = await fetch(origin + prefix + hatchbackArt);
-  assert.equal(hatchback.status, 200);
-  assert.equal(hatchback.headers.get('content-type'), 'image/png');
-  assert.deepEqual(Buffer.from(await hatchback.arrayBuffer()), await readFile(new URL(`../../${hatchbackArt}`, import.meta.url)));
+  for (const file of [hatchbackArt, ...damagedArt]) {
+    const texture = await fetch(origin + prefix + file);
+    assert.equal(texture.status, 200);
+    assert.equal(texture.headers.get('content-type'), 'image/png');
+    assert.deepEqual(Buffer.from(await texture.arrayBuffer()), await readFile(new URL(`../../${file}`, import.meta.url)));
+  }
   responses.length = 0;
 
   const evidence = await mkdtemp(join(await realpath(tmpdir()), 'gtc-pages-evidence-'));

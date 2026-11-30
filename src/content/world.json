@@ -100,6 +100,12 @@
       "id": "canal-west-run",
       "bounds": { "x": 78, "y": 804, "width": 100, "height": 1128 },
       "roads": [{ "x": 90, "y": 816, "width": 76, "height": 1104 }],
+      "props": [
+        { "id": "canal-west-run-mailbox", "kind": "mailbox", "x": 172, "y": 1348, "heading": 1.5707963267948966 },
+        { "id": "canal-west-run-trash-can", "kind": "trash-can", "x": 84, "y": 1342 },
+        { "id": "canal-west-run-bush", "kind": "bush", "x": 181, "y": 1367 },
+        { "id": "canal-west-run-palm", "kind": "tree", "x": 68, "y": 1210 }
+      ],
       "navNodes": [
         { "id": "west-run-lower", "x": 128, "y": 1160 },
         { "id": "west-run-far", "x": 128, "y": 1660 },
@@ -203,6 +209,822 @@
         { "x": -1088, "y": -10, "width": 56, "height": 278 },
         { "x": -718, "y": -10, "width": 56, "height": 278 },
         { "x": -348, "y": -10, "width": 56, "height": 278 }
+      ]
+    },
+    {
+      "id": "canal-training-tight-right",
+      "activeOnly": true,
+      "bounds": {
+        "x": 362,
+        "y": 54,
+        "width": 164,
+        "height": 203
+      },
+      "roads": [],
+      "obstacles": [
+        {
+          "x": 374,
+          "y": 66,
+          "width": 140,
+          "height": 40
+        },
+        {
+          "x": 470,
+          "y": 106,
+          "width": 44,
+          "height": 136
+        },
+        {
+          "x": 380,
+          "y": 150,
+          "width": 46,
+          "height": 95
+        }
+      ]
+    },
+    {
+      "id": "canal-training-tight-left",
+      "activeOnly": true,
+      "bounds": {
+        "x": 356,
+        "y": 1536,
+        "width": 168,
+        "height": 194
+      },
+      "roads": [],
+      "obstacles": [
+        {
+          "x": 368,
+          "y": 1682,
+          "width": 144,
+          "height": 36
+        },
+        {
+          "x": 470,
+          "y": 1548,
+          "width": 42,
+          "height": 134
+        },
+        {
+          "x": 375,
+          "y": 1575,
+          "width": 51,
+          "height": 63
+        }
+      ]
+    },
+    {
+      "id": "canal-training-garage-spur",
+      "activeOnly": true,
+      "bounds": {
+        "x": 436,
+        "y": 870,
+        "width": 290,
+        "height": 100
+      },
+      "roads": [
+        {
+          "x": 448,
+          "y": 882,
+          "width": 178,
+          "height": 76
+        },
+        {
+          "x": 610,
+          "y": 892,
+          "width": 101,
+          "height": 56
+        }
+      ],
+      "garages": [
+        {
+          "id": "canal-east-training-garage",
+          "x": 610,
+          "y": 886,
+          "width": 104,
+          "height": 68,
+          "entrance": "west",
+          "openingWidth": 56
+        }
+      ],
+      "navNodes": [
+        {
+          "id": "training-garage-turn",
+          "x": 448,
+          "y": 920
+        },
+        {
+          "id": "training-garage-threshold",
+          "x": 610,
+          "y": 920
+        },
+        {
+          "id": "training-garage-finish",
+          "x": 676,
+          "y": 920
+        }
+      ],
+      "navLinks": [
+        [
+          "training-garage-turn",
+          "training-garage-threshold"
+        ],
+        [
+          "training-garage-threshold",
+          "training-garage-finish"
+        ],
+        [
+          "training-garage-turn",
+          "east-approach-south"
+        ],
+        [
+          "training-garage-turn",
+          "east-run-lower"
+        ]
+      ]
+    },
+    {
+      "id": "canal-central-cross",
+      "activeOnly": true,
+      "bounds": {
+        "x": 78,
+        "y": 870,
+        "width": 420,
+        "height": 100
+      },
+      "roads": [
+        {
+          "x": 90,
+          "y": 882,
+          "width": 396,
+          "height": 76
+        }
+      ],
+      "navNodes": [
+        {
+          "id": "central-cross-west",
+          "x": 128,
+          "y": 920
+        },
+        {
+          "id": "central-cross-middle",
+          "x": 288,
+          "y": 920
+        },
+        {
+          "id": "central-cross-east",
+          "x": 448,
+          "y": 920
+        }
+      ],
+      "navLinks": [
+        [
+          "central-cross-west",
+          "central-cross-middle"
+        ],
+        [
+          "central-cross-middle",
+          "central-cross-east"
+        ],
+        [
+          "central-cross-west",
+          "west-approach-south"
+        ],
+        [
+          "central-cross-west",
+          "west-run-lower"
+        ],
+        [
+          "central-cross-middle",
+          "entry-run-north"
+        ],
+        [
+          "central-cross-east",
+          "east-approach-south"
+        ],
+        [
+          "central-cross-east",
+          "east-run-lower"
+        ]
+      ]
+    },
+    {
+      "id": "canal-west-dogleg",
+      "activeOnly": true,
+      "bounds": {
+        "x": -168,
+        "y": 1012,
+        "width": 288,
+        "height": 244
+      },
+      "roads": [
+        {
+          "x": -26,
+          "y": 1134,
+          "width": 134,
+          "height": 52
+        },
+        {
+          "x": -26,
+          "y": 1024,
+          "width": 52,
+          "height": 162
+        },
+        {
+          "x": -156,
+          "y": 1024,
+          "width": 182,
+          "height": 52
+        },
+        {
+          "x": -156,
+          "y": 1024,
+          "width": 52,
+          "height": 152
+        }
+      ],
+      "obstacles": [
+        {
+          "x": -104,
+          "y": 1076,
+          "width": 78,
+          "height": 168
+        }
+      ],
+      "navNodes": [
+        {
+          "id": "dogleg-mouth",
+          "x": 0,
+          "y": 1160
+        },
+        {
+          "id": "dogleg-northeast",
+          "x": 0,
+          "y": 1050
+        },
+        {
+          "id": "dogleg-northwest",
+          "x": -130,
+          "y": 1050
+        },
+        {
+          "id": "dogleg-south",
+          "x": -130,
+          "y": 1140
+        }
+      ],
+      "navLinks": [
+        [
+          "dogleg-mouth",
+          "dogleg-northeast"
+        ],
+        [
+          "dogleg-northeast",
+          "dogleg-northwest"
+        ],
+        [
+          "dogleg-northwest",
+          "dogleg-south"
+        ],
+        [
+          "dogleg-mouth",
+          "west-run-lower"
+        ]
+      ]
+    },
+    {
+      "id": "canal-west-dogleg-exit",
+      "activeOnly": true,
+      "bounds": {
+        "x": -168,
+        "y": 1148,
+        "width": 288,
+        "height": 162
+      },
+      "roads": [
+        {
+          "x": -156,
+          "y": 1160,
+          "width": 52,
+          "height": 138
+        },
+        {
+          "x": -130,
+          "y": 1246,
+          "width": 238,
+          "height": 52
+        }
+      ],
+      "navNodes": [
+        {
+          "id": "dogleg-exit-corner",
+          "x": -130,
+          "y": 1272
+        },
+        {
+          "id": "dogleg-exit-join",
+          "x": 105,
+          "y": 1272
+        }
+      ],
+      "navLinks": [
+        [
+          "dogleg-south",
+          "dogleg-exit-corner"
+        ],
+        [
+          "dogleg-exit-corner",
+          "dogleg-exit-join"
+        ],
+        [
+          "dogleg-exit-join",
+          "west-run-lower"
+        ],
+        [
+          "dogleg-exit-join",
+          "west-run-far"
+        ]
+      ]
+    },
+    {
+      "id": "canal-west-upper-slice",
+      "activeOnly": true,
+      "bounds": {
+        "x": 78,
+        "y": 804,
+        "width": 100,
+        "height": 406
+      },
+      "roads": [
+        {
+          "x": 90,
+          "y": 816,
+          "width": 76,
+          "height": 382
+        }
+      ],
+      "navNodes": [
+        {
+          "id": "west-slice-lower",
+          "x": 128,
+          "y": 1160
+        }
+      ],
+      "navLinks": [
+        [
+          "west-slice-lower",
+          "lower-cross-center"
+        ],
+        [
+          "west-slice-lower",
+          "central-cross-west"
+        ]
+      ]
+    },
+    {
+      "id": "canal-east-upper-slice",
+      "activeOnly": true,
+      "bounds": {
+        "x": 398,
+        "y": 804,
+        "width": 100,
+        "height": 406
+      },
+      "roads": [
+        {
+          "x": 410,
+          "y": 816,
+          "width": 76,
+          "height": 382
+        }
+      ],
+      "navNodes": [
+        {
+          "id": "east-slice-lower",
+          "x": 448,
+          "y": 1160
+        }
+      ],
+      "navLinks": [
+        [
+          "east-slice-lower",
+          "lower-cross-center"
+        ],
+        [
+          "east-slice-lower",
+          "central-cross-east"
+        ]
+      ]
+    },
+    {
+      "id": "canal-patrol-entry-dividers",
+      "activeOnly": true,
+      "bounds": {
+        "x": 220,
+        "y": 1208,
+        "width": 136,
+        "height": 454
+      },
+      "roads": [],
+      "obstacles": [
+        {
+          "x": 232,
+          "y": 1220,
+          "width": 6,
+          "height": 430
+        },
+        {
+          "x": 338,
+          "y": 1220,
+          "width": 6,
+          "height": 430
+        },
+        {
+          "x": 232,
+          "y": 1642,
+          "width": 112,
+          "height": 8
+        }
+      ],
+      "navLinks": [
+        [
+          "lower-cross-center",
+          "entry-run-south"
+        ]
+      ]
+    },
+    {
+      "id": "canal-near-bank-runways",
+      "activeOnly": true,
+      "bounds": {
+        "x": 436,
+        "y": 1076,
+        "width": 292,
+        "height": 668
+      },
+      "roads": [
+        {
+          "x": 548,
+          "y": 1088,
+          "width": 56,
+          "height": 644
+        },
+        {
+          "x": 448,
+          "y": 1122,
+          "width": 268,
+          "height": 76
+        },
+        {
+          "x": 514,
+          "y": 1113,
+          "width": 30,
+          "height": 94
+        },
+        {
+          "x": 544,
+          "y": 1104,
+          "width": 31,
+          "height": 112
+        },
+        {
+          "x": 575,
+          "y": 1088,
+          "width": 141,
+          "height": 144
+        },
+        {
+          "x": 448,
+          "y": 1622,
+          "width": 268,
+          "height": 76
+        },
+        {
+          "x": 514,
+          "y": 1613,
+          "width": 30,
+          "height": 94
+        },
+        {
+          "x": 544,
+          "y": 1604,
+          "width": 31,
+          "height": 112
+        },
+        {
+          "x": 575,
+          "y": 1588,
+          "width": 141,
+          "height": 144
+        }
+      ],
+      "navNodes": [
+        {
+          "id": "near-bank-upper",
+          "x": 576,
+          "y": 1160
+        },
+        {
+          "id": "near-bank-lower",
+          "x": 576,
+          "y": 1660
+        },
+        {
+          "id": "near-bank-upper-stop",
+          "x": 668,
+          "y": 1160
+        },
+        {
+          "id": "near-bank-lower-stop",
+          "x": 668,
+          "y": 1660
+        }
+      ],
+      "navLinks": [
+        [
+          "near-bank-upper",
+          "near-bank-lower"
+        ],
+        [
+          "near-bank-upper",
+          "near-bank-upper-stop"
+        ],
+        [
+          "near-bank-lower",
+          "near-bank-lower-stop"
+        ],
+        [
+          "near-bank-upper",
+          "east-run-lower"
+        ],
+        [
+          "near-bank-upper",
+          "east-slice-lower"
+        ],
+        [
+          "near-bank-lower",
+          "east-run-far"
+        ]
+      ],
+      "canals": [
+        {
+          "id": "canal-main",
+          "x": 716,
+          "y": -120,
+          "width": 104,
+          "height": 2170,
+          "crossings": [
+            {
+              "id": "crossing-1160",
+              "y": 1160,
+              "approachHalfWidth": 16,
+              "west": {
+                "takeoffX": 702,
+                "landing": {
+                  "x": 820,
+                  "y": 1098,
+                  "width": 140,
+                  "height": 124
+                }
+              },
+              "east": {
+                "takeoffX": 834,
+                "landing": {
+                  "x": 576,
+                  "y": 1098,
+                  "width": 140,
+                  "height": 124
+                }
+              }
+            },
+            {
+              "id": "crossing-1660",
+              "y": 1660,
+              "approachHalfWidth": 16,
+              "west": {
+                "takeoffX": 702,
+                "landing": {
+                  "x": 820,
+                  "y": 1598,
+                  "width": 140,
+                  "height": 124
+                }
+              },
+              "east": {
+                "takeoffX": 834,
+                "landing": {
+                  "x": 576,
+                  "y": 1598,
+                  "width": 140,
+                  "height": 124
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "canal-far-bank-runways",
+      "activeOnly": true,
+      "bounds": {
+        "x": 808,
+        "y": 1076,
+        "width": 242,
+        "height": 668
+      },
+      "roads": [
+        {
+          "x": 962,
+          "y": 1088,
+          "width": 76,
+          "height": 644
+        },
+        {
+          "x": 820,
+          "y": 1088,
+          "width": 142,
+          "height": 144
+        },
+        {
+          "x": 962,
+          "y": 1104,
+          "width": 16,
+          "height": 112
+        },
+        {
+          "x": 978,
+          "y": 1113,
+          "width": 14,
+          "height": 94
+        },
+        {
+          "x": 982,
+          "y": 1122,
+          "width": 56,
+          "height": 76
+        },
+        {
+          "x": 820,
+          "y": 1588,
+          "width": 142,
+          "height": 144
+        },
+        {
+          "x": 962,
+          "y": 1604,
+          "width": 16,
+          "height": 112
+        },
+        {
+          "x": 978,
+          "y": 1613,
+          "width": 14,
+          "height": 94
+        },
+        {
+          "x": 982,
+          "y": 1622,
+          "width": 56,
+          "height": 76
+        }
+      ],
+      "navNodes": [
+        {
+          "id": "far-bank-upper",
+          "x": 1000,
+          "y": 1160
+        },
+        {
+          "id": "far-bank-middle",
+          "x": 1000,
+          "y": 1420
+        },
+        {
+          "id": "far-bank-lower",
+          "x": 1000,
+          "y": 1660
+        },
+        {
+          "id": "far-bank-upper-apron",
+          "x": 878,
+          "y": 1160
+        },
+        {
+          "id": "far-bank-lower-apron",
+          "x": 878,
+          "y": 1660
+        }
+      ],
+      "navLinks": [
+        [
+          "far-bank-upper",
+          "far-bank-middle"
+        ],
+        [
+          "far-bank-middle",
+          "far-bank-lower"
+        ],
+        [
+          "far-bank-upper",
+          "far-bank-upper-apron"
+        ],
+        [
+          "far-bank-lower",
+          "far-bank-lower-apron"
+        ]
+      ]
+    },
+    {
+      "id": "canal-far-bank-east-block",
+      "activeOnly": true,
+      "bounds": {
+        "x": 988,
+        "y": 1332,
+        "width": 172,
+        "height": 208
+      },
+      "roads": [
+        {
+          "x": 1000,
+          "y": 1344,
+          "width": 148,
+          "height": 64
+        },
+        {
+          "x": 1084,
+          "y": 1376,
+          "width": 64,
+          "height": 120
+        },
+        {
+          "x": 1000,
+          "y": 1464,
+          "width": 148,
+          "height": 64
+        }
+      ],
+      "navNodes": [
+        {
+          "id": "far-block-upper-mouth",
+          "x": 1000,
+          "y": 1376
+        },
+        {
+          "id": "far-block-upper-east",
+          "x": 1116,
+          "y": 1376
+        },
+        {
+          "id": "far-block-lower-east",
+          "x": 1116,
+          "y": 1496
+        },
+        {
+          "id": "far-block-lower-mouth",
+          "x": 1000,
+          "y": 1496
+        }
+      ],
+      "navLinks": [
+        [
+          "far-block-upper-mouth",
+          "far-block-upper-east"
+        ],
+        [
+          "far-block-upper-east",
+          "far-block-lower-east"
+        ],
+        [
+          "far-block-lower-east",
+          "far-block-lower-mouth"
+        ],
+        [
+          "far-block-upper-mouth",
+          "far-bank-middle"
+        ],
+        [
+          "far-block-lower-mouth",
+          "far-bank-middle"
+        ]
+      ]
+    },
+    {
+      "id": "canal-near-bank-parking-layby",
+      "activeOnly": true,
+      "bounds": {
+        "x": 574,
+        "y": 1278,
+        "width": 54,
+        "height": 94
+      },
+      "roads": [
+        {
+          "x": 586,
+          "y": 1290,
+          "width": 30,
+          "height": 70
+        }
       ]
     }
   ]

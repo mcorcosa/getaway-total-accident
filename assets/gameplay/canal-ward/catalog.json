@@ -272,6 +272,167 @@
       },
       "repeatAxes": [],
       "sha256": "9d02437e129618fa11770b7f01436b11130a8a3b6e4da0ed50bfe689f7b20586"
+    },
+    {
+      "id": "city-hatchback-damaged",
+      "category": "car",
+      "file": "cars/city-hatchback-damaged.png",
+      "widthPx": 90,
+      "heightPx": 54,
+      "pixelsPerUnit": 4,
+      "nominalFootprintUnits": {
+        "width": 21,
+        "height": 12,
+        "bounds": {
+          "minX": -10.5,
+          "minY": -6,
+          "maxX": 10.5,
+          "maxY": 6
+        },
+        "anchor": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      "pivotPx": {
+        "x": 45,
+        "y": 27
+      },
+      "sourceOrientation": {
+        "view": "top-down",
+        "facing": "east",
+        "headingRad": 0
+      },
+      "repeatAxes": [],
+      "sha256": "aad9079dad0b8b82a1b57fac826136567687dcc95b8f8640315cd0eada565e6e"
+    },
+    {
+      "id": "city-hatchback-critical",
+      "category": "car",
+      "file": "cars/city-hatchback-critical.png",
+      "widthPx": 90,
+      "heightPx": 54,
+      "pixelsPerUnit": 4,
+      "nominalFootprintUnits": {
+        "width": 21,
+        "height": 12,
+        "bounds": {
+          "minX": -10.5,
+          "minY": -6,
+          "maxX": 10.5,
+          "maxY": 6
+        },
+        "anchor": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      "pivotPx": {
+        "x": 45,
+        "y": 27
+      },
+      "sourceOrientation": {
+        "view": "top-down",
+        "facing": "east",
+        "headingRad": 0
+      },
+      "repeatAxes": [],
+      "sha256": "406165866dc2204212f6230133b93b6b12c7571ce24a3acf6c14688bda7fe488"
+    },
+    {
+      "id": "mailbox",
+      "category": "prop",
+      "file": "props/mailbox.png",
+      "widthPx": 26,
+      "heightPx": 30,
+      "pixelsPerUnit": 4,
+      "nominalFootprintUnits": {
+        "width": 5,
+        "height": 4,
+        "bounds": {
+          "minX": -2.5,
+          "minY": -2.0,
+          "maxX": 2.5,
+          "maxY": 2.0
+        },
+        "anchor": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      "pivotPx": {
+        "x": 13,
+        "y": 15
+      },
+      "sourceOrientation": {
+        "view": "top-down",
+        "frontage": "south"
+      },
+      "repeatAxes": [],
+      "sha256": "031ca75b21e53c79fda971df41218d399dc7b4be2bf3b6a5d8d1b9a733e07870"
+    },
+    {
+      "id": "roadside-bush",
+      "category": "prop",
+      "file": "props/roadside-bush.png",
+      "widthPx": 46,
+      "heightPx": 38,
+      "pixelsPerUnit": 4,
+      "nominalFootprintUnits": {
+        "width": 9,
+        "height": 7,
+        "bounds": {
+          "minX": -4.5,
+          "minY": -3.5,
+          "maxX": 4.5,
+          "maxY": 3.5
+        },
+        "anchor": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      "pivotPx": {
+        "x": 23,
+        "y": 19
+      },
+      "sourceOrientation": {
+        "view": "top-down",
+        "longAxis": "+x"
+      },
+      "repeatAxes": [],
+      "sha256": "23afe35102d67b0412476982ba2abee742073b4e53563e553c8d09e9a78c6681"
+    },
+    {
+      "id": "trash-can",
+      "category": "prop",
+      "file": "props/trash-can.png",
+      "widthPx": 26,
+      "heightPx": 26,
+      "pixelsPerUnit": 4,
+      "nominalFootprintUnits": {
+        "width": 5,
+        "height": 5,
+        "bounds": {
+          "minX": -2.5,
+          "minY": -2.5,
+          "maxX": 2.5,
+          "maxY": 2.5
+        },
+        "anchor": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      "pivotPx": {
+        "x": 13,
+        "y": 13
+      },
+      "sourceOrientation": {
+        "view": "top-down"
+      },
+      "repeatAxes": [],
+      "sha256": "ee3a6937065c7a4956092b2022fd94037500fc136f70737747ad88126a207ceb"
     }
   ]
 }

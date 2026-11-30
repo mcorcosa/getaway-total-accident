@@ -17,46 +17,10 @@
         "kind": "delivery",
         "destination": { "x": 128, "y": 224, "radius": 24 }
       },
-      "payout": 100,
-      "bonus": {
-        "flavour": "One more stop on this street.",
-        "instructions": "Drive straight to the next marker.",
-        "spawn": { "x": 128, "y": 242, "heading": 1.5707963267948966 },
-        "objective": {
-          "kind": "delivery",
-          "destination": { "x": 128, "y": 930, "radius": 24 }
-        },
-        "payout": 50
-      }
+      "payout": 100
     },
     {
       "id": "C1-02",
-      "title": "Same Goal, New Street",
-      "flavour": "Try the same move one street over.",
-      "instructions": "Keep straight north. The marker is up ahead.",
-      "minTier": 1,
-      "defaultVehicleId": "city-hatchback",
-      "allowVehicleSelection": true,
-      "mapPieceIds": ["canal-east", "canal-east-approach", "canal-east-run"],
-      "spawn": { "x": 448, "y": 1518, "heading": -1.5707963267948966 },
-      "objective": {
-        "kind": "delivery",
-        "destination": { "x": 448, "y": 222, "radius": 24 }
-      },
-      "payout": 100,
-      "bonus": {
-        "flavour": "One more stop on this street.",
-        "instructions": "Drive straight to the next marker.",
-        "spawn": { "x": 448, "y": 240, "heading": 1.5707963267948966 },
-        "objective": {
-          "kind": "delivery",
-          "destination": { "x": 448, "y": 990, "radius": 24 }
-        },
-        "payout": 50
-      }
-    },
-    {
-      "id": "C1-03",
       "title": "Down the Block",
       "flavour": "The next marker is farther down the block.",
       "instructions": "Drive north, then steer a little right toward the marker in front of the house.",
@@ -69,20 +33,10 @@
         "kind": "delivery",
         "destination": { "x": 150, "y": 253, "radius": 15 }
       },
-      "payout": 100,
-      "bonus": {
-        "flavour": "One more stop on this street.",
-        "instructions": "Drive straight to the next marker.",
-        "spawn": { "x": 128, "y": 242, "heading": 1.5707963267948966 },
-        "objective": {
-          "kind": "delivery",
-          "destination": { "x": 128, "y": 1040, "radius": 24 }
-        },
-        "payout": 50
-      }
+      "payout": 100
     },
     {
-      "id": "C1-04",
+      "id": "C1-03",
       "title": "First Bend",
       "flavour": "The garage is just around the bend.",
       "instructions": "Brake before the bend, then steer right and drive to the garage marker.",
@@ -95,20 +49,10 @@
         "kind": "delivery",
         "destination": { "x": 288, "y": 128, "radius": 24 }
       },
-      "payout": 125,
-      "bonus": {
-        "flavour": "One more stop on this street.",
-        "instructions": "Drive straight to the next marker.",
-        "spawn": { "x": 270, "y": 128, "heading": 3.141592653589793 },
-        "objective": {
-          "kind": "delivery",
-          "destination": { "x": -500, "y": 128, "radius": 24 }
-        },
-        "payout": 50
-      }
+      "payout": 100
     },
     {
-      "id": "C1-05",
+      "id": "C1-04",
       "title": "Left Turn",
       "flavour": "This street takes you to the other end of the garage block.",
       "instructions": "Brake before the bend, then steer left and drive to the garage marker.",
@@ -121,46 +65,58 @@
         "kind": "delivery",
         "destination": { "x": 288, "y": 128, "radius": 24 }
       },
-      "payout": 125,
-      "bonus": {
-        "flavour": "One more stop on this street.",
-        "instructions": "Drive straight to the next marker.",
-        "spawn": { "x": 270, "y": 128, "heading": 3.141592653589793 },
-        "objective": {
-          "kind": "delivery",
-          "destination": { "x": -500, "y": 128, "radius": 24 }
-        },
-        "payout": 50
-      }
+      "payout": 125
     },
     {
-      "id": "C1-06",
-      "title": "Right Turn",
-      "flavour": "The next garage is around the right bend.",
-      "instructions": "Brake before the bend, then steer right and drive to the garage marker.",
+      "id": "C1-05",
+      "title": "Tight Right Turn",
+      "flavour": "The road narrows at the next bend.",
+      "instructions": "Brake before the tight right turn, then drive to the garage marker.",
       "minTier": 1,
       "defaultVehicleId": "city-hatchback",
       "allowVehicleSelection": true,
-      "mapPieceIds": ["canal-east", "canal-east-approach", "canal-east-run", "canal-north", "canal-north-run"],
+      "mapPieceIds": ["canal-east", "canal-east-approach", "canal-east-run", "canal-north", "canal-north-run", "canal-training-tight-right"],
       "spawn": { "x": -900, "y": 128, "heading": 0 },
       "objective": {
         "kind": "delivery",
         "destination": { "x": 448, "y": 290, "radius": 24 }
       },
-      "payout": 125,
-      "bonus": {
-        "flavour": "One more stop on this street.",
-        "instructions": "Drive straight to the next marker.",
-        "spawn": { "x": 448, "y": 308, "heading": 1.5707963267948966 },
-        "objective": {
-          "kind": "delivery",
-          "destination": { "x": 448, "y": 990, "radius": 24 }
-        },
-        "payout": 50
-      }
+      "payout": 125
+    },
+    {
+      "id": "C1-06",
+      "title": "Right Then Left",
+      "flavour": "The next marker is two turns away.",
+      "instructions": "Turn right onto the cross street, then turn left and keep going to the marker.",
+      "minTier": 1,
+      "defaultVehicleId": "city-hatchback",
+      "allowVehicleSelection": true,
+      "mapPieceIds": ["canal-west-run", "canal-east-run", "canal-east-approach", "canal-lower-cross"],
+      "spawn": { "x": 128, "y": 1830, "heading": -1.5707963267948966 },
+      "objective": {
+        "kind": "delivery",
+        "destination": { "x": 448, "y": 540, "radius": 24 }
+      },
+      "payout": 125
     },
     {
       "id": "C1-07",
+      "title": "Into the Garage",
+      "flavour": "The garage door is open.",
+      "instructions": "Turn right onto the cross street, take the tight left, then turn right and drive through the open garage door.",
+      "minTier": 1,
+      "defaultVehicleId": "city-hatchback",
+      "allowVehicleSelection": true,
+      "mapPieceIds": ["canal-west", "canal-west-approach", "canal-west-run", "canal-east", "canal-east-approach", "canal-east-run", "canal-far-cross", "canal-training-tight-left", "canal-training-garage-spur"],
+      "spawn": { "x": 128, "y": 1870, "heading": -1.5707963267948966 },
+      "objective": {
+        "kind": "delivery",
+        "destination": { "x": 676, "y": 920, "radius": 18 }
+      },
+      "payout": 125
+    },
+    {
+      "id": "C1-08",
       "title": "Two Streets",
       "flavour": "Both sides of the block lead to the garage.",
       "instructions": "At the T-junction, turn left or right. Follow that side of the block to the north garage.",
@@ -173,43 +129,7 @@
         "kind": "delivery",
         "destination": { "x": 288, "y": 128, "radius": 24 }
       },
-      "payout": 125,
-      "bonus": {
-        "flavour": "One more stop on this street.",
-        "instructions": "Drive straight to the next marker.",
-        "spawn": { "x": 270, "y": 128, "heading": 3.141592653589793 },
-        "objective": {
-          "kind": "delivery",
-          "destination": { "x": -500, "y": 128, "radius": 24 }
-        },
-        "payout": 50
-      }
-    },
-    {
-      "id": "C1-08",
-      "title": "Other Approach",
-      "flavour": "You’re on the other side of the same garage.",
-      "instructions": "Drive straight to the east garage from the south.",
-      "minTier": 1,
-      "defaultVehicleId": "city-hatchback",
-      "allowVehicleSelection": true,
-      "mapPieceIds": ["canal-east", "canal-east-approach", "canal-east-run"],
-      "spawn": { "x": 448, "y": 1760, "heading": -1.5707963267948966 },
-      "objective": {
-        "kind": "delivery",
-        "destination": { "x": 448, "y": 290, "radius": 24 }
-      },
-      "payout": 125,
-      "bonus": {
-        "flavour": "One more stop on this street.",
-        "instructions": "Drive straight to the next marker.",
-        "spawn": { "x": 448, "y": 308, "heading": 1.5707963267948966 },
-        "objective": {
-          "kind": "delivery",
-          "destination": { "x": 448, "y": 990, "radius": 24 }
-        },
-        "payout": 50
-      }
+      "payout": 125
     },
     {
       "id": "C1-09",
@@ -219,356 +139,671 @@
       "minTier": 1,
       "defaultVehicleId": "city-hatchback",
       "allowVehicleSelection": true,
-      "mapPieceIds": ["canal-west", "canal-west-approach", "canal-west-run", "canal-north", "canal-lower-cross"],
+      "mapPieceIds": ["canal-west", "canal-west-approach", "canal-west-run", "canal-north"],
       "spawn": { "x": 390, "y": 128, "heading": 3.141592653589793 },
       "objective": {
         "kind": "pickup-delivery",
-        "pickup": { "x": 220, "y": 128, "radius": 18 },
+        "pickups": [
+          { "id": "c1-09-package", "x": 220, "y": 128, "radius": 18 }
+        ],
         "destination": { "x": 128, "y": 1520, "radius": 24 }
       },
-      "payout": 150,
-      "bonus": {
-        "flavour": "There’s another stop around the corner.",
-        "instructions": "Head north, then turn right onto the cross street and reach the marker.",
-        "spawn": { "x": 128, "y": 1502, "heading": -1.5707963267948966 },
-        "objective": {
-          "kind": "delivery",
-          "destination": { "x": 438, "y": 1160, "radius": 24 }
-        },
-        "payout": 75
-      }
+      "payout": 150
     },
     {
       "id": "C1-10",
-      "title": "Straight Pickup",
-      "flavour": "The package and safehouse are on the same street.",
-      "instructions": "Drive straight through the package marker, then continue to the west safehouse.",
+      "title": "Two Packages for the Garage",
+      "flavour": "Both packages go to the east garage.",
+      "instructions": "Collect both marked packages, then drive through the open garage door.",
       "minTier": 1,
       "defaultVehicleId": "city-hatchback",
       "allowVehicleSelection": true,
-      "mapPieceIds": ["canal-west", "canal-west-approach", "canal-west-run", "canal-lower-cross"],
-      "spawn": { "x": 128, "y": 112, "heading": 1.5707963267948966 },
+      "mapPieceIds": ["canal-west", "canal-west-approach", "canal-west-run", "canal-east", "canal-east-approach", "canal-east-run", "canal-north", "canal-south", "canal-lower-cross", "canal-central-cross", "canal-training-garage-spur"],
+      "spawn": { "x": 448, "y": 1550, "heading": -1.5707963267948966 },
       "objective": {
         "kind": "pickup-delivery",
-        "pickup": { "x": 128, "y": 730, "radius": 18 },
-        "destination": { "x": 128, "y": 1520, "radius": 24 }
+        "pickups": [
+          { "id": "c1-10-cross-package", "x": 340, "y": 1160, "radius": 18 },
+          { "id": "c1-10-west-package", "x": 128, "y": 990, "radius": 18 }
+        ],
+        "destination": { "x": 676, "y": 920, "radius": 18 }
       },
-      "payout": 150,
-      "bonus": {
-        "flavour": "There’s another stop around the corner.",
-        "instructions": "Head north, then turn right onto the cross street and reach the marker.",
-        "spawn": { "x": 128, "y": 1502, "heading": -1.5707963267948966 },
-        "objective": {
-          "kind": "delivery",
-          "destination": { "x": 438, "y": 1160, "radius": 24 }
-        },
-        "payout": 75
-      }
+      "payout": 150
     },
     {
       "id": "C1-11",
-      "title": "Pickup After Left",
-      "flavour": "The package is just past the left bend.",
-      "instructions": "Turn left, collect the marked package, and keep straight to the west safehouse.",
+      "title": "Two Packages for the Drop-off",
+      "flavour": "The packages are on opposite sides of the ward.",
+      "instructions": "Collect both marked packages and take them to the west drop-off.",
       "minTier": 1,
       "defaultVehicleId": "city-hatchback",
       "allowVehicleSelection": true,
-      "mapPieceIds": ["canal-west", "canal-west-approach", "canal-west-run", "canal-north", "canal-lower-cross"],
-      "spawn": { "x": 416, "y": 128, "heading": 3.141592653589793 },
+      "mapPieceIds": ["canal-west", "canal-west-approach", "canal-west-run", "canal-east", "canal-east-approach", "canal-east-run", "canal-north", "canal-south", "canal-lower-cross"],
+      "spawn": { "x": 448, "y": 1530, "heading": -1.5707963267948966 },
       "objective": {
         "kind": "pickup-delivery",
-        "pickup": { "x": 128, "y": 256, "radius": 18 },
-        "destination": { "x": 128, "y": 1520, "radius": 24 }
+        "pickups": [
+          { "id": "c1-11-east-package", "x": 448, "y": 1300, "radius": 18 },
+          { "id": "c1-11-west-package", "x": 128, "y": 792, "radius": 18 }
+        ],
+        "destination": { "x": 128, "y": 610, "radius": 24 }
       },
       "payout": 150,
       "bonus": {
-        "flavour": "There’s another stop around the corner.",
-        "instructions": "Head north, then turn right onto the cross street and reach the marker.",
-        "spawn": { "x": 128, "y": 1502, "heading": -1.5707963267948966 },
-        "objective": {
-          "kind": "delivery",
-          "destination": { "x": 438, "y": 1160, "radius": 24 }
-        },
-        "payout": 75
+        "resumeFrom": "main-finish",
+        "flavour": "One more package came up.",
+        "instructions": "Collect the extra package and return to the same drop-off.",
+        "payout": 75,
+        "pickup": { "id": "c1-11-extra-package", "x": 128, "y": 220, "radius": 18 }
       }
     },
     {
       "id": "C1-12",
-      "title": "Pickup After Right",
-      "flavour": "This time the package is past the right bend.",
-      "instructions": "Turn right onto the cross street and collect the package, then turn right again to reach the west safehouse.",
+      "title": "Either Order",
+      "flavour": "There’s a package on either side of the block.",
+      "instructions": "Take either turn at the T-junction. Collect both packages in any order, then head to the north drop-off.",
       "minTier": 1,
       "defaultVehicleId": "city-hatchback",
       "allowVehicleSelection": true,
-      "mapPieceIds": ["canal-west", "canal-west-approach", "canal-west-run", "canal-east", "canal-east-approach", "canal-east-run", "canal-lower-cross", "canal-far-cross"],
-      "spawn": { "x": 448, "y": 190, "heading": 1.5707963267948966 },
+      "mapPieceIds": ["canal-west", "canal-west-approach", "canal-west-run", "canal-east", "canal-east-approach", "canal-east-run", "canal-north", "canal-south", "canal-lower-cross", "canal-entry", "canal-entry-run"],
+      "spawn": { "x": 288, "y": 800, "heading": -1.5707963267948966 },
       "objective": {
         "kind": "pickup-delivery",
-        "pickup": { "x": 300, "y": 1660, "radius": 18 },
-        "destination": { "x": 128, "y": 1520, "radius": 24 }
+        "pickups": [
+          { "id": "c1-12-west-package", "x": 128, "y": 300, "radius": 18 },
+          { "id": "c1-12-east-package", "x": 448, "y": 300, "radius": 18 }
+        ],
+        "destination": { "x": 288, "y": 128, "radius": 24 }
       },
-      "payout": 150,
-      "bonus": {
-        "flavour": "There’s another stop on the south street.",
-        "instructions": "Head north, then turn right onto the cross street and reach the marker.",
-        "spawn": { "x": 128, "y": 1502, "heading": -1.5707963267948966 },
-        "objective": {
-          "kind": "delivery",
-          "destination": { "x": 438, "y": 1160, "radius": 24 }
-        },
-        "payout": 75
-      }
+      "payout": 150
     },
     {
       "id": "C1-13",
-      "title": "Second Safehouse",
-      "flavour": "Same pickup, different drop-off.",
-      "instructions": "Collect the package on the west street, then turn left at the south bend and reach the south safehouse.",
+      "title": "The West Alley",
+      "flavour": "There are parked cars along the way.",
+      "instructions": "Give the parked cars room and follow the alley to the marker. Pick up the wrench if you need a repair.",
       "minTier": 1,
       "defaultVehicleId": "city-hatchback",
       "allowVehicleSelection": true,
-      "mapPieceIds": ["canal-west", "canal-west-approach", "canal-west-run", "canal-far-cross"],
-      "spawn": { "x": 128, "y": 112, "heading": 1.5707963267948966 },
+      "mapPieceIds": ["canal-west", "canal-west-approach", "canal-west-run", "canal-east", "canal-east-approach", "canal-east-run", "canal-north", "canal-south", "canal-lower-cross", "canal-entry", "canal-entry-run", "canal-west-dogleg"],
+      "spawn": { "x": 288, "y": 850, "heading": -1.5707963267948966 },
       "objective": {
-        "kind": "pickup-delivery",
-        "pickup": { "x": 128, "y": 730, "radius": 18 },
-        "destination": { "x": 340, "y": 1660, "radius": 24 }
+        "kind": "delivery",
+        "destination": { "x": -130, "y": 1145, "radius": 13 },
+        "wrench": { "id": "c1-13-wrench", "x": -143, "y": 1120, "radius": 8 }
       },
       "payout": 150,
-      "bonus": {
-        "flavour": "There’s another stop around the corner.",
-        "instructions": "Head west, turn right at the bend, and reach the marker.",
-        "spawn": { "x": 322, "y": 1660, "heading": 3.141592653589793 },
-        "objective": {
-          "kind": "delivery",
-          "destination": { "x": 128, "y": 980, "radius": 24 }
-        },
-        "payout": 75
-      }
+      "parkedCars": [
+        { "id": "c1-13-park-north", "vehicleId": "starter-coupe", "x": 77, "y": 1143, "heading": 3.141592653589793 },
+        { "id": "c1-13-park-south", "vehicleId": "street-coupe", "x": 46, "y": 1177, "heading": 3.141592653589793 },
+        { "id": "c1-13-park-alley", "vehicleId": "city-hatchback", "x": -60, "y": 1067, "heading": 3.141592653589793 }
+      ]
     },
     {
       "id": "C1-14",
-      "title": "First Pursuit",
-      "flavour": "A patrol is already behind you.",
-      "instructions": "Turn left at the bend and reach the north garage before the patrol catches you.",
+      "title": "Back to the Garage",
+      "flavour": "One package is in the west alley and the other is on the east street.",
+      "instructions": "Collect both packages in either order. Give the parked cars room and drive through the open garage door.",
       "minTier": 1,
       "defaultVehicleId": "city-hatchback",
       "allowVehicleSelection": true,
-      "mapPieceIds": ["canal-east", "canal-east-approach", "canal-east-run", "canal-north"],
-      "spawn": { "x": 448, "y": 1750, "heading": -1.5707963267948966 },
+      "mapPieceIds": ["canal-west", "canal-west-approach", "canal-west-run", "canal-east", "canal-east-approach", "canal-east-run", "canal-north", "canal-south", "canal-lower-cross", "canal-entry", "canal-entry-run", "canal-far-cross", "canal-west-dogleg", "canal-west-dogleg-exit", "canal-central-cross", "canal-training-garage-spur"],
+      "spawn": { "x": 288, "y": 805, "heading": -1.5707963267948966 },
       "objective": {
-        "kind": "delivery",
-        "destination": { "x": 288, "y": 128, "radius": 24 }
+        "kind": "pickup-delivery",
+        "pickups": [
+          { "id": "c1-14-alley-package", "x": -62, "y": 1050, "radius": 18 },
+          { "id": "c1-14-east-package", "x": 448, "y": 680, "radius": 18 }
+        ],
+        "destination": { "x": 676, "y": 920, "radius": 18 },
+        "wrench": { "id": "c1-14-wrench", "x": -143, "y": 1120, "radius": 8 }
       },
       "payout": 175,
-      "patrol": { "startGap": 84, "speed": 54.4, "captureRadius": 29, "captureSeconds": 1.4 },
-      "bonus": {
-        "flavour": "There’s another package on the north street.",
-        "instructions": "Collect the package, then turn right and deliver it to the marker on the east street.",
-        "spawn": { "x": 306, "y": 128, "heading": 0 },
-        "objective": {
-          "kind": "pickup-delivery",
-          "pickup": { "x": 370, "y": 128, "radius": 18 },
-          "destination": { "x": 448, "y": 900, "radius": 24 }
-        },
-        "payout": 100
-      }
+      "parkedCars": [
+        { "id": "c1-14-park-north", "vehicleId": "starter-coupe", "x": 77, "y": 1143, "heading": 3.141592653589793 },
+        { "id": "c1-14-park-south", "vehicleId": "street-coupe", "x": 46, "y": 1177, "heading": 3.141592653589793 },
+        { "id": "c1-14-park-alley", "vehicleId": "city-hatchback", "x": -60, "y": 1067, "heading": 3.141592653589793 }
+      ]
     },
     {
       "id": "C1-15",
-      "title": "Second Garage",
-      "flavour": "Take the car back to the east garage.",
-      "instructions": "Turn right at the bend and reach the east garage before the patrol catches you.",
+      "title": "Moving Traffic",
+      "flavour": "Cars are moving through the ward.",
+      "instructions": "Leave room for traffic and take either avenue to the marker.",
       "minTier": 1,
       "defaultVehicleId": "city-hatchback",
       "allowVehicleSelection": true,
-      "mapPieceIds": ["canal-east", "canal-east-approach", "canal-east-run", "canal-north", "canal-north-run"],
-      "spawn": { "x": -1340, "y": 128, "heading": 0 },
+      "mapPieceIds": ["canal-west", "canal-east", "canal-west-approach", "canal-east-approach", "canal-west-run", "canal-east-run", "canal-north", "canal-south", "canal-north-run", "canal-central-cross"],
+      "spawn": { "x": -650, "y": 128, "heading": 0 },
       "objective": {
         "kind": "delivery",
-        "destination": { "x": 448, "y": 290, "radius": 24 }
+        "destination": { "x": 448, "y": 1390, "radius": 24 }
       },
       "payout": 175,
-      "patrol": { "startGap": 84, "speed": 54.4, "captureRadius": 29, "captureSeconds": 1.4 },
-      "bonus": {
-        "flavour": "There’s a package on your way to the next garage.",
-        "instructions": "Collect the package on the east street, then keep straight to the marker.",
-        "spawn": { "x": 448, "y": 308, "heading": 1.5707963267948966 },
-        "objective": {
-          "kind": "pickup-delivery",
-          "pickup": { "x": 448, "y": 600, "radius": 18 },
-          "destination": { "x": 448, "y": 1050, "radius": 24 }
+      "traffic": [
+        {
+          "id": "c1-15-north-oncoming",
+          "vehicleId": "starter-coupe",
+          "speed": 45,
+          "route": [
+            {
+              "x": -150,
+              "y": 112
+            },
+            {
+              "x": -950,
+              "y": 112
+            },
+            {
+              "x": -970,
+              "y": 126
+            },
+            {
+              "x": -950,
+              "y": 144
+            },
+            {
+              "x": 64,
+              "y": 144
+            },
+            {
+              "x": 84,
+              "y": 132
+            },
+            {
+              "x": 64,
+              "y": 112
+            }
+          ],
+          "startOffset": 0
         },
-        "payout": 100
-      }
+        {
+          "id": "c1-15-city-loop",
+          "vehicleId": "street-coupe",
+          "speed": 42,
+          "route": [
+            {
+              "x": 144,
+              "y": 464
+            },
+            {
+              "x": 432,
+              "y": 464
+            },
+            {
+              "x": 432,
+              "y": 904
+            },
+            {
+              "x": 144,
+              "y": 904
+            }
+          ],
+          "startOffset": 48
+        }
+      ]
     },
     {
       "id": "C1-16",
-      "title": "Two Ways Out",
-      "flavour": "You know both ways around this block.",
-      "instructions": "At the T-junction take either side of the block and reach the north garage before the patrol catches you.",
+      "title": "Packages in Traffic",
+      "flavour": "Two packages are waiting on opposite avenues.",
+      "instructions": "Collect both packages, watch the traffic, and head to the center marker.",
       "minTier": 1,
       "defaultVehicleId": "city-hatchback",
       "allowVehicleSelection": true,
-      "mapPieceIds": ["canal-west", "canal-east", "canal-north", "canal-south", "canal-entry", "canal-entry-run", "canal-west-approach"],
+      "mapPieceIds": ["canal-west", "canal-east", "canal-west-approach", "canal-east-approach", "canal-west-run", "canal-east-run", "canal-south", "canal-central-cross", "canal-lower-cross", "canal-far-cross"],
+      "spawn": { "x": 128, "y": 560, "heading": 1.5707963267948966 },
+      "objective": {
+        "kind": "pickup-delivery",
+        "pickups": [
+          { "id": "c1-16-west-package", "x": 128, "y": 1290, "radius": 18 },
+          { "id": "c1-16-east-package", "x": 448, "y": 1320, "radius": 18 }
+        ],
+        "destination": { "x": 288, "y": 920, "radius": 24 }
+      },
+      "payout": 175,
+      "traffic": [
+        {
+          "id": "c1-16-upper-loop",
+          "vehicleId": "street-coupe",
+          "speed": 42,
+          "route": [
+            {
+              "x": 144,
+              "y": 464
+            },
+            {
+              "x": 432,
+              "y": 464
+            },
+            {
+              "x": 432,
+              "y": 904
+            },
+            {
+              "x": 144,
+              "y": 904
+            }
+          ],
+          "startOffset": 64
+        },
+        {
+          "id": "c1-16-lower-loop",
+          "vehicleId": "starter-coupe",
+          "speed": 46,
+          "route": [
+            {
+              "x": 144,
+              "y": 1176
+            },
+            {
+              "x": 432,
+              "y": 1176
+            },
+            {
+              "x": 432,
+              "y": 1644
+            },
+            {
+              "x": 144,
+              "y": 1644
+            }
+          ],
+          "startOffset": 0
+        }
+      ]
+    },
+    {
+      "id": "C1-17",
+      "title": "Parked Patrol",
+      "flavour": "There’s a patrol car parked up ahead on the right.",
+      "instructions": "Drive past the patrol and take either outlet to the north marker.",
+      "minTier": 1,
+      "defaultVehicleId": "city-hatchback",
+      "allowVehicleSelection": true,
+      "mapPieceIds": ["canal-west", "canal-east", "canal-west-approach", "canal-east-approach", "canal-north", "canal-south", "canal-entry", "canal-entry-run", "canal-central-cross", "canal-lower-cross", "canal-west-upper-slice", "canal-east-upper-slice", "canal-patrol-entry-dividers"],
       "spawn": { "x": 288, "y": 1480, "heading": -1.5707963267948966 },
       "objective": {
         "kind": "delivery",
         "destination": { "x": 288, "y": 128, "radius": 24 }
       },
       "payout": 175,
-      "patrol": { "startGap": 84, "speed": 54.4, "captureRadius": 29, "captureSeconds": 1.4 },
-      "bonus": {
-        "flavour": "There’s one more package on this block.",
-        "instructions": "Pick up the package on the north street, then turn left onto the west street and reach the marker.",
-        "spawn": { "x": 270, "y": 128, "heading": 3.141592653589793 },
-        "objective": {
-          "kind": "pickup-delivery",
-          "pickup": { "x": 216, "y": 128, "radius": 18 },
-          "destination": { "x": 128, "y": 780, "radius": 24 }
-        },
-        "payout": 100
-      }
-    },
-    {
-      "id": "C1-17",
-      "title": "Different Start",
-      "flavour": "The garage is just ahead from here.",
-      "instructions": "Drive straight to the north garage before the patrol catches you.",
-      "minTier": 1,
-      "defaultVehicleId": "city-hatchback",
-      "allowVehicleSelection": true,
-      "mapPieceIds": ["canal-west", "canal-west-approach", "canal-north", "canal-north-run"],
-      "spawn": { "x": -1530, "y": 128, "heading": 0 },
-      "objective": {
-        "kind": "delivery",
-        "destination": { "x": 288, "y": 128, "radius": 24 }
-      },
-      "payout": 175,
-      "patrol": { "startGap": 84, "speed": 54.4, "captureRadius": 29, "captureSeconds": 1.4 },
-      "bonus": {
-        "flavour": "There’s one more package on this block.",
-        "instructions": "Pick up the package on the north street, then turn left onto the west street and reach the marker.",
-        "spawn": { "x": 270, "y": 128, "heading": 3.141592653589793 },
-        "objective": {
-          "kind": "pickup-delivery",
-          "pickup": { "x": 216, "y": 128, "radius": 18 },
-          "destination": { "x": 128, "y": 780, "radius": 24 }
-        },
-        "payout": 100
+      "patrol": {
+        "speed": 64,
+        "captureRadius": 29,
+        "captureSeconds": 1.4,
+        "activation": {
+          "kind": "pass",
+          "spawn": {
+            "x": 312,
+            "y": 1320,
+            "heading": -1.5707963267948966
+          },
+          "axis": "y",
+          "coordinate": 1320,
+          "direction": -1,
+          "span": [
+            238,
+            338
+          ]
+        }
       }
     },
     {
       "id": "C1-18",
-      "title": "Delivery Revisited",
-      "flavour": "You’ve turned this corner before.",
-      "instructions": "Turn right at the bend and reach the north garage before the patrol catches you.",
+      "title": "Patrol and Traffic",
+      "flavour": "A patrol is parked ahead and there’s traffic beyond it.",
+      "instructions": "Pass the patrol, watch for traffic, and reach the west marker.",
       "minTier": 1,
       "defaultVehicleId": "city-hatchback",
       "allowVehicleSelection": true,
-      "mapPieceIds": ["canal-west", "canal-west-approach", "canal-west-run", "canal-north"],
-      "spawn": { "x": 128, "y": 1780, "heading": -1.5707963267948966 },
+      "mapPieceIds": ["canal-west", "canal-east", "canal-west-approach", "canal-east-approach", "canal-north", "canal-south", "canal-entry", "canal-entry-run", "canal-central-cross", "canal-lower-cross", "canal-west-upper-slice", "canal-east-upper-slice", "canal-patrol-entry-dividers"],
+      "spawn": { "x": 288, "y": 1480, "heading": -1.5707963267948966 },
       "objective": {
         "kind": "delivery",
-        "destination": { "x": 288, "y": 128, "radius": 24 }
+        "destination": { "x": 128, "y": 260, "radius": 24 }
       },
       "payout": 175,
-      "patrol": { "startGap": 84, "speed": 54.4, "captureRadius": 29, "captureSeconds": 1.4 },
-      "bonus": {
-        "flavour": "There’s one more package on this block.",
-        "instructions": "Pick up the package on the north street, then turn left onto the west street and reach the marker.",
-        "spawn": { "x": 270, "y": 128, "heading": 3.141592653589793 },
-        "objective": {
-          "kind": "pickup-delivery",
-          "pickup": { "x": 216, "y": 128, "radius": 18 },
-          "destination": { "x": 128, "y": 780, "radius": 24 }
-        },
-        "payout": 100
+      "traffic": [
+        {
+          "id": "c1-18-city-loop",
+          "vehicleId": "street-coupe",
+          "speed": 42,
+          "route": [
+            {
+              "x": 144,
+              "y": 464
+            },
+            {
+              "x": 432,
+              "y": 464
+            },
+            {
+              "x": 432,
+              "y": 904
+            },
+            {
+              "x": 144,
+              "y": 904
+            }
+          ],
+          "startOffset": 728
+        }
+      ],
+      "patrol": {
+        "speed": 64,
+        "captureRadius": 29,
+        "captureSeconds": 1.4,
+        "activation": {
+          "kind": "pass",
+          "spawn": {
+            "x": 312,
+            "y": 1320,
+            "heading": -1.5707963267948966
+          },
+          "axis": "y",
+          "coordinate": 1320,
+          "direction": -1,
+          "span": [
+            238,
+            338
+          ]
+        }
       }
     },
     {
       "id": "C1-19",
-      "title": "Quiet Delivery",
-      "flavour": "The east garage is open again.",
-      "instructions": "Follow the south street, then turn left toward the east garage.",
+      "title": "First Canal Crossing",
+      "flavour": "Two ramps lead to the other bank.",
+      "instructions": "Watch for traffic, then line up with either ramp and build speed before the jump.",
       "minTier": 1,
       "defaultVehicleId": "city-hatchback",
       "allowVehicleSelection": true,
-      "mapPieceIds": ["canal-east", "canal-east-approach", "canal-east-run", "canal-far-cross", "canal-lower-cross"],
-      "spawn": { "x": 172, "y": 1660, "heading": 0 },
+      "mapPieceIds": ["canal-west", "canal-east", "canal-west-approach", "canal-east-approach", "canal-west-run", "canal-east-run", "canal-lower-cross", "canal-far-cross", "canal-near-bank-runways", "canal-far-bank-runways"],
+      "spawn": { "x": 128, "y": 1460, "heading": -1.5707963267948966 },
       "objective": {
         "kind": "delivery",
-        "destination": { "x": 448, "y": 290, "radius": 24 }
+        "destination": { "x": 1000, "y": 1420, "radius": 24 }
       },
       "payout": 150,
-      "bonus": {
-        "flavour": "One package, then the drop-off.",
-        "instructions": "Collect the package on the east street, then turn right onto the cross street and reach the marker.",
-        "spawn": { "x": 448, "y": 308, "heading": 1.5707963267948966 },
-        "objective": {
-          "kind": "pickup-delivery",
-          "pickup": { "x": 448, "y": 620, "radius": 18 },
-          "destination": { "x": 322, "y": 1160, "radius": 24 }
-        },
-        "payout": 100
-      }
+      "traffic": [
+        {
+          "id": "c1-19-near-traffic",
+          "vehicleId": "starter-coupe",
+          "speed": 46,
+          "route": [
+            {
+              "x": 144,
+              "y": 1176
+            },
+            {
+              "x": 432,
+              "y": 1176
+            },
+            {
+              "x": 432,
+              "y": 1644
+            },
+            {
+              "x": 144,
+              "y": 1644
+            }
+          ],
+          "startOffset": 1338
+        }
+      ]
     },
     {
       "id": "C1-20",
-      "title": "Familiar Pickup",
-      "flavour": "The package is back before the bend.",
-      "instructions": "Turn left at the north end and collect the package. Turn left again to reach the west safehouse.",
+      "title": "Packages Across the Canal",
+      "flavour": "There’s a package on each bank.",
+      "instructions": "Collect both packages, watch for traffic, and deliver them on the far bank. Either ramp works.",
       "minTier": 1,
       "defaultVehicleId": "city-hatchback",
       "allowVehicleSelection": true,
-      "mapPieceIds": ["canal-west", "canal-west-approach", "canal-west-run", "canal-east", "canal-east-approach", "canal-north"],
-      "spawn": { "x": 448, "y": 730, "heading": -1.5707963267948966 },
+      "mapPieceIds": ["canal-west", "canal-east", "canal-west-approach", "canal-east-approach", "canal-west-run", "canal-east-run", "canal-south", "canal-central-cross", "canal-lower-cross", "canal-far-cross", "canal-near-bank-runways", "canal-far-bank-runways", "canal-far-bank-east-block"],
+      "spawn": { "x": 448, "y": 680, "heading": 1.5707963267948966 },
       "objective": {
         "kind": "pickup-delivery",
-        "pickup": { "x": 220, "y": 128, "radius": 18 },
-        "destination": { "x": 128, "y": 1520, "radius": 24 }
+        "pickups": [
+          { "id": "c1-20-near-package", "x": 448, "y": 1060, "radius": 18 },
+          { "id": "c1-20-far-package", "x": 1000, "y": 1420, "radius": 18 }
+        ],
+        "destination": { "x": 1116, "y": 1436, "radius": 24 }
       },
       "payout": 150,
-      "bonus": {
-        "flavour": "There’s another package just up the street.",
-        "instructions": "Collect the package, then keep straight to the marker.",
-        "spawn": { "x": 128, "y": 1502, "heading": -1.5707963267948966 },
-        "objective": {
-          "kind": "pickup-delivery",
-          "pickup": { "x": 128, "y": 1080, "radius": 18 },
-          "destination": { "x": 128, "y": 740, "radius": 24 }
-        },
-        "payout": 100
-      }
+      "traffic": [
+        {
+          "id": "c1-20-near-traffic",
+          "vehicleId": "street-coupe",
+          "speed": 42,
+          "route": [
+            {
+              "x": 144,
+              "y": 464
+            },
+            {
+              "x": 432,
+              "y": 464
+            },
+            {
+              "x": 432,
+              "y": 904
+            },
+            {
+              "x": 144,
+              "y": 904
+            }
+          ],
+          "startOffset": 622
+        }
+      ]
     },
     {
       "id": "C1-21",
-      "title": "Pickup Under Pursuit",
-      "flavour": "A patrol is following you on the pickup route.",
-      "instructions": "Turn left at the north end and collect the package. Turn left again to reach the west safehouse before the patrol catches you.",
+      "title": "Across with a Patrol",
+      "flavour": "A patrol is parked up ahead on the right.",
+      "instructions": "Pass the patrol, then take either ramp and reach the marker across the canal.",
       "minTier": 1,
       "defaultVehicleId": "city-hatchback",
       "allowVehicleSelection": true,
-      "mapPieceIds": ["canal-west", "canal-west-approach", "canal-west-run", "canal-east", "canal-east-approach", "canal-north"],
-      "spawn": { "x": 448, "y": 730, "heading": -1.5707963267948966 },
+      "mapPieceIds": ["canal-west", "canal-east", "canal-west-approach", "canal-east-approach", "canal-north", "canal-south", "canal-entry", "canal-entry-run", "canal-central-cross", "canal-lower-cross", "canal-west-upper-slice", "canal-east-upper-slice", "canal-patrol-entry-dividers", "canal-near-bank-runways", "canal-far-bank-runways"],
+      "spawn": { "x": 288, "y": 1480, "heading": -1.5707963267948966 },
       "objective": {
-        "kind": "pickup-delivery",
-        "pickup": { "x": 220, "y": 128, "radius": 18 },
-        "destination": { "x": 128, "y": 1520, "radius": 24 }
+        "kind": "delivery",
+        "destination": { "x": 1000, "y": 1410, "radius": 24 }
       },
       "payout": 200,
-      "patrol": { "startGap": 84, "speed": 54.4, "captureRadius": 29, "captureSeconds": 1.4 },
-      "bonus": {
-        "flavour": "There’s another package just up the street.",
-        "instructions": "Collect the package, then keep straight to the marker.",
-        "spawn": { "x": 128, "y": 1502, "heading": -1.5707963267948966 },
-        "objective": {
-          "kind": "pickup-delivery",
-          "pickup": { "x": 128, "y": 1080, "radius": 18 },
-          "destination": { "x": 128, "y": 740, "radius": 24 }
-        },
-        "payout": 100
+      "patrol": {
+        "speed": 64,
+        "captureRadius": 29,
+        "captureSeconds": 1.4,
+        "activation": {
+          "kind": "pass",
+          "spawn": {
+            "x": 312,
+            "y": 1320,
+            "heading": -1.5707963267948966
+          },
+          "axis": "y",
+          "coordinate": 1320,
+          "direction": -1,
+          "span": [
+            238,
+            338
+          ]
+        }
       }
+    },
+    {
+      "id": "C1-22",
+      "title": "Paint Shop Run",
+      "flavour": "A paint shop is open across the canal.",
+      "instructions": "Pass the patrol, watch for traffic, and jump the canal. Drive through the paint shop before heading to the finish.",
+      "minTier": 1,
+      "defaultVehicleId": "city-hatchback",
+      "allowVehicleSelection": true,
+      "mapPieceIds": ["canal-west", "canal-east", "canal-west-approach", "canal-east-approach", "canal-north", "canal-south", "canal-entry", "canal-entry-run", "canal-central-cross", "canal-lower-cross", "canal-west-upper-slice", "canal-east-upper-slice", "canal-patrol-entry-dividers", "canal-near-bank-runways", "canal-far-bank-runways", "canal-far-bank-east-block"],
+      "spawn": { "x": 288, "y": 1480, "heading": -1.5707963267948966 },
+      "objective": {
+        "kind": "delivery",
+        "destination": { "x": 1000, "y": 1550, "radius": 24 },
+        "paintShop": { "id": "c1-22-paint-shop", "x": 1116, "y": 1436, "radius": 18 }
+      },
+      "payout": 225,
+      "traffic": [
+        {
+          "id": "c1-22-post-pass-traffic",
+          "vehicleId": "street-coupe",
+          "speed": 42,
+          "route": [
+            {
+              "x": 304,
+              "y": 1144
+            },
+            {
+              "x": 304,
+              "y": 904
+            },
+            {
+              "x": 432,
+              "y": 904
+            },
+            {
+              "x": 432,
+              "y": 1144
+            }
+          ],
+          "startOffset": 448
+        }
+      ],
+      "patrol": {
+        "speed": 64,
+        "captureRadius": 29,
+        "captureSeconds": 1.4,
+        "activation": {
+          "kind": "pass",
+          "spawn": {
+            "x": 312,
+            "y": 1320,
+            "heading": -1.5707963267948966
+          },
+          "axis": "y",
+          "coordinate": 1320,
+          "direction": -1,
+          "span": [
+            238,
+            338
+          ]
+        }
+      }
+    },
+    {
+      "id": "C1-23",
+      "title": "The Street Sedan",
+      "flavour": "There’s a Street Sedan waiting in a layby on this bank.",
+      "instructions": "Pass the patrol and watch for traffic. Take the Street Sedan from the layby, then jump the canal and reach the far marker.",
+      "minTier": 1,
+      "defaultVehicleId": "city-hatchback",
+      "allowVehicleSelection": true,
+      "mapPieceIds": ["canal-west", "canal-east", "canal-west-approach", "canal-east-approach", "canal-north", "canal-south", "canal-entry", "canal-entry-run", "canal-central-cross", "canal-lower-cross", "canal-west-upper-slice", "canal-patrol-entry-dividers", "canal-east-run", "canal-near-bank-runways", "canal-far-bank-runways", "canal-far-bank-east-block", "canal-near-bank-parking-layby"],
+      "spawn": { "x": 288, "y": 1480, "heading": -1.5707963267948966 },
+      "objective": {
+        "kind": "delivery",
+        "destination": { "x": 1116, "y": 1436, "radius": 24 },
+        "takeover": { "parkedCarId": "c1-23-street-sedan", "radius": 18 }
+      },
+      "payout": 250,
+      "traffic": [
+        {
+          "id": "c1-23-post-pass-traffic",
+          "vehicleId": "street-coupe",
+          "speed": 42,
+          "route": [
+            {
+              "x": 304,
+              "y": 1144
+            },
+            {
+              "x": 304,
+              "y": 904
+            },
+            {
+              "x": 432,
+              "y": 904
+            },
+            {
+              "x": 432,
+              "y": 1144
+            }
+          ],
+          "startOffset": 448
+        }
+      ],
+      "patrol": {
+        "speed": 64,
+        "captureRadius": 29,
+        "captureSeconds": 1.4,
+        "activation": {
+          "kind": "pass",
+          "spawn": {
+            "x": 312,
+            "y": 1320,
+            "heading": -1.5707963267948966
+          },
+          "axis": "y",
+          "coordinate": 1320,
+          "direction": -1,
+          "span": [
+            238,
+            338
+          ]
+        }
+      },
+      "parkedCars": [
+        { "id": "c1-23-street-sedan", "vehicleId": "street-sedan", "x": 596, "y": 1305, "heading": 1.5707963267948966 }
+      ]
+    },
+    {
+      "id": "C1-24",
+      "title": "Six Packages",
+      "flavour": "The packages are spread across the ward.",
+      "instructions": "Collect all six marked packages in any order, then head to the center marker.",
+      "minTier": 1,
+      "defaultVehicleId": "city-hatchback",
+      "allowVehicleSelection": true,
+      "mapPieceIds": ["canal-west", "canal-east", "canal-west-approach", "canal-east-approach", "canal-west-run", "canal-east-run", "canal-north", "canal-south", "canal-central-cross", "canal-lower-cross", "canal-far-cross"],
+      "spawn": { "x": 128, "y": 1500, "heading": 1.5707963267948966 },
+      "objective": {
+        "kind": "pickup-delivery",
+        "pickups": [
+          { "id": "c1-24-far-cross", "x": 260, "y": 1660, "radius": 18 },
+          { "id": "c1-24-east-avenue", "x": 448, "y": 1350, "radius": 18 },
+          { "id": "c1-24-lower-cross", "x": 348, "y": 1160, "radius": 18 },
+          { "id": "c1-24-west-avenue", "x": 128, "y": 995, "radius": 18 },
+          { "id": "c1-24-south-block", "x": 288, "y": 448, "radius": 18 },
+          { "id": "c1-24-north-block", "x": 362, "y": 128, "radius": 18 }
+        ],
+        "destination": { "x": 288, "y": 920, "radius": 24 }
+      },
+      "payout": 250
+    },
+    {
+      "id": "C1-25",
+      "title": "Back in the Garage",
+      "flavour": "A Street Sedan is waiting for you at the garage.",
+      "instructions": "Head north, turn right at the cross street, and drive through the open garage door.",
+      "minTier": 1,
+      "defaultVehicleId": "city-hatchback",
+      "allowVehicleSelection": true,
+      "mapPieceIds": ["canal-west-run", "canal-central-cross", "canal-training-garage-spur"],
+      "spawn": { "x": 128, "y": 1540, "heading": -1.5707963267948966 },
+      "objective": {
+        "kind": "delivery",
+        "destination": { "x": 676, "y": 920, "radius": 18 }
+      },
+      "payout": 200,
+      "awardVehicleId": "street-sedan"
     }
   ]
 }

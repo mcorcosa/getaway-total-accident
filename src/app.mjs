@@ -1,5 +1,7 @@
+import { advanceCarMotion } from './car-motion.mjs';
 import { createGame } from './game-state.mjs';
 import { loadContent } from './content-loader.mjs';
+import { advanceDrivePresentation, setDrivePresentationFraction } from './renderer.mjs';
 import { progressStore } from './save.mjs';
 import { STEP } from './simulation.mjs';
 
@@ -57,6 +59,7 @@ function start(app, gameUI, content, textures, attachObservation) {
   }
 
   function act(action, value) {
+    if (ui.holdingLoss()) return false;
     const previous = game.state.phase;
     if (!game.dispatch(action, value)) return false;
     if (previous !== game.state.phase) clearInput();
@@ -76,6 +79,7 @@ function start(app, gameUI, content, textures, attachObservation) {
 
   function present() {
     app.render();
+    ui?.presented(performance.now());
     dirty = false;
   }
 
@@ -124,7 +128,12 @@ function start(app, gameUI, content, textures, attachObservation) {
     }
   }
   window.addEventListener('blur', pauseOnLeave);
-  document.addEventListener('visibilitychange', () => { if (document.hidden) pauseOnLeave(); });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      ui.suspendLoss();
+      pauseOnLeave();
+    }
+  });
   new ResizeObserver(() => {
     if (!resize(app)) return;
     if (game.state.phase === 'driving') clearPointerInput();
@@ -141,16 +150,26 @@ function start(app, gameUI, content, textures, attachObservation) {
       accumulator += Math.min(.1, (now - (lastFrame ?? now)) / 1000);
       lastFrame = now;
       const held = input();
+      const { drive } = game.state.run;
+      advanceDrivePresentation(drive);
       while (accumulator >= STEP) {
         accumulator -= STEP;
-        if (game.tick(held, STEP)) {
+        const previousMark = drive.skidMarks.at(-1);
+        const finished = game.tick(held, STEP);
+        advanceDrivePresentation(drive);
+        advanceCarMotion(drive, held, previousMark, STEP);
+        if (finished) {
           clearInput();
           ui.show();
           break;
         }
       }
-      if (game.state.phase === 'driving') ui.draw(held);
+      if (game.state.phase === 'driving') {
+        setDrivePresentationFraction(drive, accumulator / STEP);
+        ui.draw(held);
+      }
     }
+    if (game.state.phase === 'failure') ui.advanceLoss(performance.now());
     if (dirty) present();
     requestAnimationFrame(frame);
   }
@@ -180,13 +199,17 @@ try {
   canvas.style.removeProperty('width');
   canvas.style.removeProperty('height');
   const { gameUI, statusScene } = await import('./ui.mjs');
-  const { loadImages } = await import('./pixi/assets.mjs');
+  const { loadImages, prewarmCityHatchbackDamage } = await import('./pixi/assets.mjs');
   statusScene(app, 'Loading Palmera Bay');
   try {
     const [content, textures] = await Promise.all([loadContent({ fixture }), loadImages()]);
     const observer = localEngineering && params.get('observe') === '1' ? await import('./pixi/observe.mjs') : null;
     resize(app);
     start(app, gameUI, content, textures, observer?.attachObservation);
+    if (!fixture) {
+      if (window.requestIdleCallback) window.requestIdleCallback(prewarmCityHatchbackDamage, { timeout: 900 });
+      else window.setTimeout(prewarmCityHatchbackDamage, 0);
+    }
   } catch (error) {
     const renderError = () => statusScene(app, 'Chapter 1 could not load', error.message, localEngineering && !fixture);
     renderError();

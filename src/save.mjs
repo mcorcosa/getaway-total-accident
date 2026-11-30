@@ -9,6 +9,28 @@ export function newProgress(starterId = STARTER_VEHICLE_ID) {
   return { version: 1, bank: 0, cleared: [], ownedVehicleIds: [starterId], pending: null };
 }
 
+const between = (value, min, max) => Number.isFinite(value) && value >= min && value <= max;
+
+export function validContinuation(value, vehicle) {
+  const { player, powertrain, elapsed, gripLoss, impactTurn, contact, clearOfWall, propHits } = value ?? {};
+  const profile = vehicle.powertrain;
+  return value?.version === 1 && player &&
+    [player.x, player.y].every(axis => between(axis, -1e6, 1e6)) &&
+    [player.heading, player.travelHeading].every(angle => between(angle, -Math.PI, Math.PI)) &&
+    between(player.speed, 0, vehicle.speed) &&
+    (profile?.kind === 'combustion'
+      ? Number.isInteger(powertrain?.gear) && between(powertrain.gear, 1, profile.gearRatios.length) &&
+        between(powertrain.rpm, profile.idleRpm, profile.maxRpm) && between(powertrain.shiftRemaining, 0, profile.shiftSeconds)
+      : powertrain === null) &&
+    between(elapsed, 0, 86400) && between(gripLoss, 0, 1) && between(impactTurn, -.22, .22) &&
+    typeof contact === 'boolean' && between(clearOfWall, 0, elapsed + .201) &&
+    Array.isArray(propHits) && propHits.length <= 128 &&
+    propHits.every(hit => Array.isArray(hit) && hit.length === 2 && typeof hit[0] === 'string' &&
+      hit[0].length > 0 && hit[0].length <= 80 && between(hit[1]?.time, 0, elapsed) &&
+      between(hit[1]?.dx, -1, 1) && between(hit[1]?.dy, -1, 1) && (hit[1]?.side === -1 || hit[1]?.side === 1)) &&
+    new Set(propHits.map(([id]) => id)).size === propHits.length;
+}
+
 function validPending(pending, chapter, cleared, ownedVehicleIds, starterId) {
   if (pending === null) return true;
   if (!pending || !cleared.includes(pending.missionId) || !Object.hasOwn(vehicles, pending.vehicleId)) return false;
@@ -16,6 +38,11 @@ function validPending(pending, chapter, cleared, ownedVehicleIds, starterId) {
   if (!mission || pending.haul !== mission.payout ||
       (pending.firstClear !== undefined && typeof pending.firstClear !== 'boolean') || !Number.isInteger(pending.damage) ||
       pending.damage < 1 || pending.damage > vehicles[pending.vehicleId].maxDamage) return false;
+  const takeover = mission.objective?.takeover;
+  if (takeover || pending.takeoverParkedCarId !== undefined) {
+    const parked = mission.parkedCars?.find(car => car.id === takeover?.parkedCarId);
+    return parked !== undefined && pending.takeoverParkedCarId === parked.id && pending.vehicleId === parked.vehicleId;
+  }
   if (eligibleVehicles(mission, ownedVehicleIds).includes(pending.vehicleId)) return true;
 
   // A pending clear was earned with the old eligible cars. New runs use the authored default.

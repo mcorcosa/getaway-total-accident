@@ -16,6 +16,8 @@ For future Story and Garage compositions, attach the matching master panel as th
 2. Package an sRGB RGBA PNG with at least **3 px of clean transparent border** and a centered pivot. Save it under `assets/gameplay/<district>/cars/` and add an entry to the district catalog using its existing schema. Record the filename, raster dimensions, scale, authored footprint, pixel pivot, orientation, repeat axes, and the packaged PNG’s SHA-256. Keep the exact chosen generation prompt, direct input, and source ID with asset provenance.
 3. The Art Director independently checks the alpha bounds against the envelope, clean transparency, pivot and facing. Review the sprite on a dark gameplay background at **1.2 and 2.25 CSS px per world unit**, facing both ways. Check the front and rear still read correctly at those sizes.
 
+For condition variants, attach the accepted clean production sprite as the edit target and use the saved overhead reference for supplementary detail. Register the edited bodywork onto the clean canvas and preserve unaffected pixels, pivot, scale, orientation, and footprint. Check that successive stages read clearly at gameplay scale. Keep the clean body smoke-free and animate smoke separately in Pixi. Follow the [Hatchback damage example](canal-ward-gameplay-assets.md#city-hatchback-damage-variants) for the selected prompts and 3, 2, and 1 pip mapping.
+
 ## 3. Integrate and verify in Pixi
 
 Engineering uses the existing [texture loader](../src/pixi/assets.mjs), [driving renderer](../src/pixi/world-view.mjs), [local server](../scripts/serve.mjs), and [Pages build](../scripts/build-pages.mjs). Keep a procedural body available while the texture loads or if it fails. Keep headlights and shadows separate and aligned with the moving car.

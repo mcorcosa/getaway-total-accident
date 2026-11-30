@@ -1,10 +1,42 @@
-import { startDrive, stepDrive } from './simulation.mjs';
+import { purchaseGarageVehicle } from './garage.mjs';
+import { STEP, startDrive, stepDrive } from './simulation.mjs';
+import { validContinuation } from './save.mjs';
 import { chooseVehicle, eligibleVehicles, vehicles } from './vehicles.mjs';
-import { makeMap } from './world.mjs';
+import { bodyFits, distance, makeMap, withParkedCars } from './world.mjs';
 
-export function createGame({ world, chapter }, store) {
+function mainFinish(drive) {
+  const { player, powertrain, elapsed, gripLoss, impactTurn, contact, clearOfWall, propHits } = drive;
+  return {
+    version: 1, player: { ...player }, powertrain: powertrain && { ...powertrain },
+    elapsed, gripLoss, impactTurn, contact, clearOfWall, propHits: [...propHits],
+  };
+}
+
+function continueDrive(mission, map, vehicle, damage, checkpoint) {
+  const segment = {
+    ...mission.bonus, spawn: mission.spawn,
+    objective: { kind: 'pickup-delivery', pickups: [mission.bonus.pickup], destination: mission.objective.destination },
+  };
+  const drive = startDrive(segment, map, vehicle, damage);
+  const { player, powertrain, elapsed, gripLoss, impactTurn, contact, clearOfWall, propHits } = checkpoint;
+  return {
+    ...drive,
+    player: { x: player.x, y: player.y, heading: player.heading, speed: player.speed, travelHeading: player.travelHeading },
+    powertrain: powertrain && { gear: powertrain.gear, rpm: powertrain.rpm, shiftRemaining: powertrain.shiftRemaining },
+    elapsed, gripLoss, impactTurn, contact, clearOfWall,
+    propHits: new Map(propHits.map(([id, hit]) => [id, { time: hit.time, dx: hit.dx, dy: hit.dy, side: hit.side }])),
+  };
+}
+
+export function createGame({ world, chapter, fixture }, store) {
   const state = { phase: 'home', run: null, progress: store.read(), failure: null };
-  const maps = new Map(chapter.missions.map(mission => [mission.id, makeMap(world, mission.mapPieceIds)]));
+  const driveOnLand = fixture === false;
+  const mapsByPieces = new Map();
+  const maps = new Map(chapter.missions.map(mission => {
+    const key = JSON.stringify(mission.mapPieceIds);
+    if (!mapsByPieces.has(key)) mapsByPieces.set(key, makeMap(world, mission.mapPieceIds, { driveOnLand }));
+    return [mission.id, withParkedCars(mapsByPieces.get(key), mission.parkedCars)];
+  }));
   const pending = state.progress.pending;
   if (pending) {
     state.phase = 'success';
@@ -38,13 +70,37 @@ export function createGame({ world, chapter }, store) {
     return true;
   }
 
+  function canBonus() {
+    const { run } = state;
+    if (!run?.mission.bonus) return false;
+    if (run.mission.bonus.resumeFrom !== 'main-finish') return true;
+    if (run.mission.patrol) return false;
+    const vehicle = vehicles[run.vehicleId];
+    const map = maps.get(run.mission.id);
+    const checkpoint = state.progress.pending?.continuation;
+    if (!validContinuation(checkpoint, vehicle) || !bodyFits(map, vehicle, checkpoint.player)) return false;
+    const target = run.mission.objective.destination;
+    // A swept goal can be reached before the final step has moved the car its full distance.
+    if (distance(checkpoint.player, target) > target.radius + 2 * STEP * vehicle.speed) return false;
+    const propIds = new Set((map.softProps ?? []).map(prop => prop.id));
+    for (const { prop } of map.treeTrunks ?? []) propIds.add(prop.id);
+    return checkpoint.propHits.every(([id]) => propIds.has(id));
+  }
+
   function start() {
     const run = state.run;
     const vehicle = vehicles[run.vehicleId];
-    if (!vehicle) return false;
     const segment = run.bonus ? run.mission.bonus : run.mission;
-    if (!run.bonus) run.damage = vehicle.maxDamage;
-    run.drive = startDrive(segment, maps.get(run.mission.id), vehicle, run.damage);
+    if (!vehicle || !segment) return false;
+    const damage = run.bonus ? run.damage : vehicle.maxDamage;
+    const map = maps.get(run.mission.id);
+    const continuation = run.bonus && segment.resumeFrom === 'main-finish';
+    if (continuation && !canBonus()) return false;
+    const drive = continuation ? continueDrive(run.mission, map, vehicle, damage, state.progress.pending.continuation) :
+      startDrive(segment, map, vehicle, damage);
+    if (run.bonus) save({ pending: null });
+    run.damage = damage;
+    run.drive = drive;
     state.phase = 'driving';
     return true;
   }
@@ -62,6 +118,7 @@ export function createGame({ world, chapter }, store) {
     const run = state.run;
     const outcome = stepDrive(run.drive, input, dt);
     run.damage = run.drive.damage;
+    if (run.drive.takeover) run.vehicleId = run.drive.takeover.vehicleId;
     if (!outcome) return false;
     if (outcome.kind === 'failure') {
       state.failure = { reason: outcome.reason, lost: run.haul, bonus: run.bonus };
@@ -80,7 +137,13 @@ export function createGame({ world, chapter }, store) {
     const { mission, vehicleId, haul, damage } = run;
     run.firstClear = !state.progress.cleared.includes(mission.id);
     const cleared = run.firstClear ? [...state.progress.cleared, mission.id] : state.progress.cleared;
-    save({ cleared, pending: { missionId: mission.id, vehicleId, haul, damage, firstClear: run.firstClear } });
+    const continuation = mission.bonus?.resumeFrom === 'main-finish' ? mainFinish(run.drive) : undefined;
+    const award = mission.awardVehicleId;
+    const ownedVehicleIds = award && !state.progress.ownedVehicleIds.includes(award)
+      ? [...state.progress.ownedVehicleIds, award] : state.progress.ownedVehicleIds;
+    save({ cleared, ownedVehicleIds, pending: { missionId: mission.id, vehicleId, haul, damage, firstClear: run.firstClear,
+      ...(run.drive.takeover && { takeoverParkedCarId: run.drive.takeover.parkedCarId }),
+      ...(continuation && validContinuation(continuation, run.drive.vehicle) && { continuation }) } });
     state.phase = 'success';
     return true;
   }
@@ -96,6 +159,13 @@ export function createGame({ world, chapter }, store) {
         if (phase !== 'home' && !['garage', 'shop', 'daily'].includes(phase)) return false;
         state.phase = action;
         return true;
+      case 'buy-vehicle': {
+        if (phase !== 'garage') return false;
+        const purchase = purchaseGarageVehicle(state.progress, value);
+        if (!purchase) return false;
+        save({ bank: purchase.bank, ownedVehicleIds: purchase.ownedVehicleIds });
+        return true;
+      }
       case 'home':
         if (!['briefing', 'failure', 'pause', 'garage', 'shop', 'daily'].includes(phase)) return false;
         home();
@@ -106,12 +176,11 @@ export function createGame({ world, chapter }, store) {
         return true;
       case 'start':
         if (phase !== 'briefing' && phase !== 'bonus-briefing') return false;
-        if (run.bonus) save({ pending: null });
         return start();
       case 'bank':
         return phase === 'success' && bank();
       case 'bonus':
-        if (phase !== 'success') return false;
+        if (phase !== 'success' || !canBonus()) return false;
         state.phase = 'bonus-briefing';
         run.bonus = true;
         return true;
@@ -135,5 +204,5 @@ export function createGame({ world, chapter }, store) {
     }
   }
 
-  return { state, dispatch, tick, mapFor: missionId => maps.get(missionId) };
+  return { state, dispatch, tick, canBonus, mapFor: missionId => maps.get(missionId) };
 }

@@ -49,6 +49,8 @@ The roles below are standing responsibilities. The IDs and model settings in the
 - **Grand Theft Casual — Project Librarian** · `01a21642-01a6-7532-a5cc-22340da08d8b` · `gpt-6.2-sol` High. Restore the single serial documentation route. Own human-readable documentation and the text-only Pages records. Compare evidence with owner decisions, reconcile local and MCP text, date and read back changes, and update active chat routing here. Report to the assigning manager and PM.
 - **Grand Theft Casual — Git Operator** · `01a21642-79b1-79a0-9b09-ddaad651f522` · `gpt-6.2-sol` Medium for routine Git tasks. Inspect and report repository, branch, working tree, and remotes for the active checkout. Handle commits and scope-authorized remote operations on behalf of the PM. The original migration push applies to the approved destination and snapshot only. Verify any authorized publication and report commit and remote state to the PM.
 
+- **Grand Theft Casual — Performance Optimization** · `01a22bfb-3ad1-7112-aa9c-bf324169882d` · `gpt-6.2-sol` High requested for the initial diagnostic turn. The PM verified direct messaging and membership in project `15869794-e177-49c8-8802-e71c7e689f06` on 30 November 2026. Host `local`, checkout `C:\FB Instant Games\grand-theft-casual`. Own repeatable performance reproduction, profiling, cross-checks, and proposals. Report to the PM and Game Engineering Manager. The initial assignment is diagnostic. Route any implementation through Game Engineering.
+
 ## Story map and menus assignments
 
 Both assignments route through **Grand Theft Casual — Game Engineering Manager** (`01a2177b-ce16-72e1-8764-9f5297b0322b`) in the verified local project and checkout above.

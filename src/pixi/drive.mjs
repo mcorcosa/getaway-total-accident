@@ -3,6 +3,39 @@ import { liveWorld } from './world-view.mjs';
 
 const touchControlHeight = 58;
 
+function frameCounter(parent, width, top, touch, safeRight) {
+  const height = touch ? 9 : 15;
+  const badge = group(parent, 'frame-counter', width - Math.max(12, safeRight + 6) - 50, top);
+  badge.eventMode = 'none';
+  panel(badge, 0, 0, 50, height, 0x101c36, undefined, 4, .84);
+  const label = text(badge, '— FPS', 25, height / 2, {
+    label: 'frame-rate', size: touch ? 9 : 10, color: 0xd7e4ef, center: true,
+  });
+  let start;
+  let frames = 0;
+  let last;
+  return now => {
+    if (now === undefined) {
+      start = last = undefined;
+      frames = 0;
+      if (label.text !== '— FPS') label.text = '— FPS';
+      return;
+    }
+    if (start === undefined) {
+      start = now;
+      return;
+    }
+    frames += 1;
+    const elapsed = now - start;
+    if (elapsed < 500) return;
+    const fps = Math.round(frames * 1000 / elapsed);
+    if (fps !== last) label.text = `${fps} FPS`;
+    last = fps;
+    start = now;
+    frames = 0;
+  };
+}
+
 function hudBlock(root, label, x, y, w, h, tint, symbol) {
   const box = group(root, `hud:${label}`, x, y);
   panel(box, 0, 0, w, h, 0x101c36, 0x507496, 9, .97).label = `hud-panel:${label}`;
@@ -129,10 +162,8 @@ function desktopControls(parent, controls, width, top, keyY) {
   };
 }
 
-export function showDrive(parent, drive, { width, height }, controls, { touch, safeArea }) {
+export function showDrive(parent, drive, { width, height }, controls, { touch, safeArea, loss }) {
   const world = group(parent, 'driving-world');
-  const hud = group(parent, 'driving-hud');
-  const targets = controls ?? [];
   const compact = width < 680;
   const gutter = compact ? 8 : 18;
   const gap = 6;
@@ -145,9 +176,35 @@ export function showDrive(parent, drive, { width, height }, controls, { touch, s
   const meterW = compact ? (barWidth - gap) / 2 : (barWidth - objectiveW - pauseW - gap * 3) / 2;
   const meterY = gutter + (compact ? row + gap : 0);
   const meterX = left + (compact ? 0 : objectiveW + gap);
+  const keyY = height - 20 - 48;
+  const touchBottom = height - Math.max(14, (safeArea?.bottom ?? 0) + 13);
+  const footerTop = touch ? touchBottom - touchControlHeight : keyY - 23;
+  const drawScene = liveWorld(world, drive, width, height, { hudBottom: meterY + row, footerTop }, Boolean(loss));
+  if (loss) {
+    const banner = group(parent, 'loss-banner', width / 2, height * .32);
+    const label = text(banner, loss.title, 0, 0, {
+      label: 'loss-headline', center: true, size: Math.min(66, width * .13, height * .12),
+      color: 0xffffff, weight: '900', spacing: 2,
+    });
+    label.scale.set(Math.min(1, (width - 52) / label.width));
+    const backing = panel(banner, -label.width / 2 - 15, -label.height / 2 - 6,
+      label.width + 30, label.height + 12, 0x08090a, 0xadaeb0, 8, .86);
+    banner.setChildIndex(backing, 0);
+    return { draw() {
+      const { progress, headline } = loss.frame();
+      drawScene(progress);
+      banner.visible = headline;
+    } };
+  }
+
+  const hud = group(parent, 'driving-hud');
+  const targets = controls ?? [];
   const objective = hudBlock(hud, 'Objective', left, gutter, objectiveW, row, colors.gold, 'destination');
   const marker = objective.getChildByLabel('icon:destination');
   const pickup = icon(objective, 'pickup', 20.5, 21, 16, colors.gold);
+  const segmentObjective = drive.segment.objective;
+  const paint = segmentObjective.paintShop && icon(objective, 'garage', 20.5, 21, 16, 0xff91cc);
+  const takeover = segmentObjective.takeover && icon(objective, 'damage', 20.5, 21, 16, 0xbce4ff);
   const objectiveText = text(objective, '', 42, 19, {
     size: compact ? 13 : 15, width: objectiveW - 48, label: 'objective-text',
   });
@@ -157,10 +214,7 @@ export function showDrive(parent, drive, { width, height }, controls, { touch, s
   incidentText.visible = false;
   const damage = hudBlock(hud, 'Car damage', meterX, meterY, meterW, row, colors.aqua, 'damage');
   const heat = hudBlock(hud, 'Heat', meterX + meterW + gap, meterY, meterW, row, 0xff9cd0, 'heat');
-  const pips = Array.from({ length: drive.vehicle.maxDamage }, (_, i) => {
-    const span = Math.min(15, (meterW - 49) / drive.vehicle.maxDamage);
-    return graphics(damage, `condition:${i}`).roundRect(42 + i * span, 22, span - 2.5, 9, 2.5);
-  });
+  const pips = [];
   const stars = Array.from({ length: 5 }, (_, i) => {
     const span = Math.min(18, (meterW - 47) / 5);
     return graphics(heat, `heat-star:${i}`).star(48 + i * span, 26, 5, Math.min(6, span * .45), Math.min(3, span * .23));
@@ -169,31 +223,38 @@ export function showDrive(parent, drive, { width, height }, controls, { touch, s
     id: 'drive:pause', name: 'Pause', action: 'pause', glyph: 'pause', x: left + barWidth - pauseW, y: gutter, w: pauseW, h: row,
   });
 
-  const keyY = height - 20 - 48;
-  const touchBottom = height - Math.max(14, (safeArea?.bottom ?? 0) + 10);
-  const footerTop = touch ? touchBottom - touchControlHeight : keyY - 23;
   let drawControls;
   if (touch && controls) {
     drawControls = touchControls(parent, targets, width, touchBottom, safeArea);
   } else if (!touch) {
     drawControls = desktopControls(parent, targets, width, footerTop, keyY);
   }
-  const drawScene = liveWorld(world, drive, width, height, { hudBottom: meterY + row, footerTop });
+  const presented = controls && frameCounter(parent, width, touch ? touchBottom + 2 : height - 18, touch, safeArea?.right ?? 0);
   let lastDamage;
   let lastHeat;
   let lastObjective;
   let lastIncident;
-  return (held, offset) => {
+  function draw(held, offset) {
     drawScene();
-    const collecting = Boolean(drive.segment.objective.pickup && !drive.pickedUp);
-    marker.visible = !collecting;
+    const remaining = segmentObjective.pickups && segmentObjective.pickups.length - drive.collectedPickupIds.size;
+    const collecting = remaining === undefined ? Boolean(segmentObjective.pickup && !drive.pickedUp) : remaining > 0;
+    const painting = !collecting && Boolean(paint && !drive.paintVisited);
+    const taking = !collecting && !painting && Boolean(takeover && !drive.takeover);
+    marker.visible = !collecting && !painting && !taking;
     pickup.visible = collecting;
-    const goal = collecting ? 'Pick up the package' : 'Reach the marker';
+    if (paint) paint.visible = painting;
+    if (takeover) takeover.visible = taking;
+    let goal = 'Reach the marker';
+    if (collecting) goal = remaining === undefined ? 'Pick up the package' : `${remaining} package${remaining === 1 ? '' : 's'} left`;
+    else if (painting) goal = 'Visit the paint shop';
+    else if (taking) goal = 'Take the marked car';
+    else if (drive.segment.awardVehicleId) goal = 'Drive fully into the garage';
     if (goal !== lastObjective) {
       objectiveText.text = goal;
       lastObjective = goal;
     }
-    const incident = drive.incidentTime > 0 ? drive.incident : '';
+    const incident = drive.incidentTime > 0 ? drive.incident :
+      segmentObjective.wrench && !drive.wrenchUsed ? 'Optional repair available' : '';
     if (incident !== lastIncident) {
       incidentText.text = incident;
       incidentText.visible = Boolean(incident);
@@ -206,6 +267,11 @@ export function showDrive(parent, drive, { width, height }, controls, { touch, s
       }
       lastIncident = incident;
     }
+    if (pips.length !== drive.vehicle.maxDamage) {
+      while (pips.length > drive.vehicle.maxDamage) pips.pop().destroy();
+      while (pips.length < drive.vehicle.maxDamage) pips.push(graphics(damage, `condition:${pips.length}`));
+      lastDamage = undefined;
+    }
     if (lastDamage !== drive.damage) {
       // Reapply paths when the fill changes so there is one real pip object per condition point.
       for (const [i, shape] of pips.entries()) {
@@ -215,7 +281,7 @@ export function showDrive(parent, drive, { width, height }, controls, { touch, s
       }
       lastDamage = drive.damage;
     }
-    const level = drive.patrol ? 1 : 0;
+    const level = drive.heat ?? (drive.patrol ? 1 : 0);
     if (lastHeat !== level) {
       for (const [i, shape] of stars.entries()) {
         const span = Math.min(18, (meterW - 47) / 5);
@@ -225,5 +291,6 @@ export function showDrive(parent, drive, { width, height }, controls, { touch, s
       lastHeat = level;
     }
     drawControls?.(held, offset);
-  };
+  }
+  return { draw, presented };
 }

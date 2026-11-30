@@ -1,16 +1,30 @@
 import { eligibleVehicles, vehicles } from '../vehicles.mjs';
+import { roadLine } from '../world.mjs';
 import { art, button, clamp, colors, graphics, group, icon, money, panel, text } from './primitives.mjs';
 import { car, teachingView } from './world-view.mjs';
 
 const teachingMissions = new Set([0, 3, 8, 13]);
 const failures = {
-  wrecked: { title: 'Car wrecked', copy: 'The car was wrecked.', tint: 0xff894f },
-  busted: { title: 'Caught by patrol', copy: 'The patrol caught up and stopped you.', tint: 0x74d9ff },
-  'balance-limit': { title: 'Balance limit', copy: 'Your balance reached the save limit.', tint: colors.gold },
+  wrecked: { title: 'Car wrecked', headline: 'WRECKED', copy: 'The car was wrecked.', tint: 0xff894f },
+  busted: { title: 'Caught by patrol', headline: 'BUSTED', copy: 'The patrol caught up and stopped you.', tint: 0x74d9ff },
+  water: { title: 'In the canal', headline: 'IN THE CANAL', copy: 'The car went into the water.', tint: 0x74d9ff },
+  'balance-limit': { title: 'Balance limit', headline: 'BALANCE LIMIT', copy: 'Your balance reached the save limit.', tint: colors.gold },
 };
+const unknownFailure = { title: 'Job ended', headline: 'JOB ENDED', copy: 'The run ended.', tint: colors.gold };
+const failureStyle = reason => Object.hasOwn(failures, reason) ? failures[reason] : unknownFailure;
+export const failureHeadline = reason => failureStyle(reason).headline;
 const vehicleLabel = id => `${vehicles[id].name} · Tier ${vehicles[id].tier}`;
 
-function postcardModel(content, { phase, run, failure }) {
+function teachesMission(chapter, mission, game) {
+  const index = chapter.missions.indexOf(mission);
+  if (chapter.id !== 'chapter-1' || (index !== 2 && index !== 3)) return teachingMissions.has(index);
+  const third = chapter.missions[2];
+  const firstBend = roadLine(game.mapFor(third.id), third.spawn, third.objective.destination) ? 3 : 2;
+  return index === firstBend;
+}
+
+function postcardModel(content, game) {
+  const { phase, run, failure } = game.state;
   const { mission } = run;
   const bonus = phase === 'bonus-briefing';
   if (phase === 'briefing' || bonus) {
@@ -22,24 +36,32 @@ function postcardModel(content, { phase, run, failure }) {
       copy: segment.flavour.replace(/^Nina:\s*/i, ''),
       instruction: segment.instructions.replace(/^Nina:\s*/i, ''),
       speaker: 'Nina',
-      teach: !bonus && run.vehicleId && teachingMissions.has(content.chapter.missions.indexOf(mission)),
+      teach: !bonus && run.vehicleId && teachesMission(content.chapter, mission, game),
       actions: bonus ? [['Start Bonus', 'start', 'pink'], ['Back to Success', 'cancel-bonus']] :
         [['Play', 'start', 'pink'], ['Story', 'home']],
       details: bonus ? [
         ['Bonus payout', `+${money.format(segment.payout)}`],
-        ['Haul at risk', money.format(run.haul)], ['Patrol', segment.patrol ? 'Active' : 'None'],
+        ['Haul at risk', money.format(run.haul)],
+        ...(segment.resumeFrom === 'main-finish' ? [] : [['Patrol', segment.patrol ? 'Active' : 'None']]),
       ] : [],
     };
   }
   if (phase === 'success') {
+    const haul = money.format(run.haul);
+    const availableBonus = game.canBonus();
+    const actions = [['Continue to Story', 'bank', 'aqua']];
+    if (availableBonus) actions.push(['Bonus', 'bonus', 'pink']);
+    const award = mission.awardVehicleId;
+    const awarded = award && run.firstClear && game.state.progress.ownedVehicleIds.includes(award) && vehicles[award];
     return {
       context: mission.title, title: 'Job complete', art: 'success', speaker: 'Nina',
-      copy: `You have ${money.format(run.haul)} in the car. Bank it now or take one bonus run.`,
-      details: [['Ready to bank', money.format(run.haul)]],
-      actions: [['Continue to Story', 'bank', 'aqua'], ['Bonus', 'bonus', 'pink']],
+      copy: availableBonus ? `You have ${haul} in the car. Bank it now or take one bonus run.` :
+        `You have ${haul} in the car. Continue to Story to bank it.`,
+      details: [['Ready to bank', haul], ...(awarded ? [['Garage reward', awarded.name]] : [])],
+      actions,
     };
   }
-  const style = failures[failure.reason];
+  const style = failureStyle(failure.reason);
   const loss = failure.lost ? ` You lost ${money.format(failure.lost)}.` : '';
   const clear = failure.bonus ? ' Your main job is still complete.' : '';
   return {
@@ -72,6 +94,12 @@ function failureArt(parent, model, run, w, y) {
     const patrol = car(root, { length: 25, width: 13, color: '#b9d7ef' }, 'stopped-by-patrol', true);
     patrol.rotation = -.8;
     patrol.scale.set(1.5);
+  } else if (reason === 'water') {
+    for (const offset of [-10, 0, 10]) {
+      graphic.moveTo(-23, offset).quadraticCurveTo(-17, offset - 6, -11, offset)
+        .quadraticCurveTo(-5, offset + 6, 1, offset).quadraticCurveTo(7, offset - 6, 13, offset)
+        .quadraticCurveTo(19, offset + 6, 25, offset).stroke({ color: tint, width: 2 });
+    }
   } else {
     icon(root, 'cash', 0, -1, 38, tint);
   }
@@ -218,7 +246,7 @@ export function showCard(parent, textures, content, game, { width, height }, con
     return;
   }
 
-  const model = postcardModel(content, game.state);
+  const model = postcardModel(content, game);
   const root = group(parent, `postcard:${phase}`);
   const compact = width < 480 || height < 630;
   const w = Math.min(width - 34, 485);

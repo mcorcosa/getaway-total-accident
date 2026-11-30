@@ -1,4 +1,4 @@
-import { Container, FillGradient, Graphics, Rectangle, Sprite, Text } from '../../vendor/pixi.mjs';
+import { BufferImageSource, CanvasSource, Container, FillGradient, Graphics, Rectangle, Sprite, Text, Texture } from '../../vendor/pixi.mjs';
 
 export const colors = {
   night: 0x101c3a, paper: 0xfff2dc, faded: 0xc9daea, aqua: 0x34e7e1,
@@ -65,6 +65,56 @@ export function art(parent, texture, x, y, w, h, { label, radius = 0, vertical =
   sprite.position.set(x + (w - sprite.width) / 2, y + (h - sprite.height) * vertical);
   sprite.mask = clip;
   return sprite;
+}
+
+export function portraitFrame({ width, height }) {
+  const w = Math.min(width, 720);
+  return { width, height, left: (width - w) / 2, w };
+}
+
+const portraitBackdrops = new WeakMap();
+
+export function drawPortraitBackdrop(parent, artwork, { width, height }, { label, tint = 0x4c6972 } = {}) {
+  let texture = portraitBackdrops.get(artwork);
+  if (!texture) {
+    // Bake the blur once per artwork so scrolling only draws an ordinary sprite.
+    const w = 256;
+    const h = Math.round(w * artwork.height / artwork.width);
+    const canvas = new OffscreenCanvas(w, h);
+    const context = canvas.getContext('2d', { alpha: false });
+    context.fillStyle = '#152934';
+    context.fillRect(0, 0, w, h);
+    context.filter = 'blur(1.8px) saturate(.52)';
+    const overscan = 1.3;
+    context.drawImage(artwork.source.resource, w * (1 - overscan) / 2, h * (1 - overscan) / 2, w * overscan, h * overscan);
+    texture = new Texture({ source: new CanvasSource({ resource: canvas }) });
+    portraitBackdrops.set(artwork, texture);
+  }
+  const background = parent.addChild(new Sprite({ texture, label, tint, eventMode: 'none' }));
+  background.anchor.set(.5);
+  background.position.set(width / 2, height / 2);
+  const scale = Math.max(width / artwork.width, height / artwork.height);
+  background.width = artwork.width * scale;
+  background.height = artwork.height * scale;
+}
+
+export function featherPortraitArt(parent, artwork, { left, w, height }, label) {
+  if (!left) return;
+  const feather = Math.min(left / w, .12);
+  const samples = 1024;
+  const data = new Uint8Array(samples * 4).fill(255);
+  for (let i = 0; i < samples; i += 1) {
+    const distance = Math.min(i, samples - 1 - i) / (samples - 1);
+    const t = Math.min(1, distance / feather);
+    data[i * 4 + 3] = Math.round(255 * t * t * (3 - 2 * t));
+  }
+  const source = new BufferImageSource({ resource: data, width: samples, height: 1, format: 'rgba8unorm' });
+  const texture = new Texture({ source });
+  const mask = parent.addChild(new Sprite({ texture, label, x: left, eventMode: 'none' }));
+  mask.width = w;
+  mask.height = height;
+  mask.once('destroyed', () => texture.destroy(true));
+  artwork.setMask({ mask, channel: 'alpha' });
 }
 
 export function icon(parent, name, x, y, size = 22, tint = colors.paper) {

@@ -1,15 +1,12 @@
-import { BufferImageSource, CanvasSource, Rectangle, Sprite, Texture } from '../../vendor/pixi.mjs';
-import { vehicles } from '../vehicles.mjs';
-import { clamp, colors, fade, graphics, group, icon, money, panel, target, text } from './primitives.mjs';
-import { car } from './world-view.mjs';
+import { Rectangle, Sprite, Texture } from '../../vendor/pixi.mjs';
+import { showGarage } from './garage.mjs';
+import { clamp, colors, drawPortraitBackdrop, fade, featherPortraitArt, graphics, group, icon, money, panel, portraitFrame, target, text } from './primitives.mjs';
 
 const stops = [[.40, .825], [.855, .68], [.65, .575], [.456, .472], [.502, .365], [.355, .263], [.138, .156]];
 const bends = [
   [.205, .067], [.11, .118], [.495, .42], [.585, .548], [.83, .763], [.76, .865, .791], [.68, .881, .809], [.36, .935],
 ];
 const tabs = [['garage', 'Garage'], ['shop', 'Shop'], ['daily', 'Daily Missions'], ['home', 'Story']];
-const mapFeatherFraction = .12;
-const backgroundTextures = new WeakMap();
 function routePoints(points, left, width) {
   const path = points.map(({ x, y }) => ({ x: left + x * width, y }));
   const segments = [];
@@ -61,54 +58,76 @@ function drawRoute(parent, curve, w) {
   dots.fill(0x92f7eb);
 }
 
-function backgroundTexture(map) {
-  const cached = backgroundTextures.get(map);
-  if (cached) return cached;
-
-  // Downsample the artwork once. Scrolling then draws a single ordinary Pixi sprite.
-  const width = 256;
-  const height = Math.round(width * map.height / map.width);
-  const canvas = new OffscreenCanvas(width, height);
-  const image = canvas.getContext('2d', { alpha: false });
-  image.fillStyle = '#152934';
-  image.fillRect(0, 0, width, height);
-  image.filter = 'blur(1.8px) saturate(.52)';
-  const overscan = 1.3;
-  image.drawImage(map.source.resource, width * (1 - overscan) / 2, height * (1 - overscan) / 2,
-    width * overscan, height * overscan);
-  const texture = new Texture({ source: new CanvasSource({ resource: canvas }) });
-  backgroundTextures.set(map, texture);
-  return texture;
-}
-
-function storyBackground(parent, map, { width, height }) {
-  const background = parent.addChild(new Sprite({
-    texture: backgroundTexture(map), label: 'story-background', tint: 0x4c6972, eventMode: 'none',
-  }));
-  background.anchor.set(.5);
-  background.position.set(width / 2, height / 2);
-  const scale = Math.max(width / map.width, height / map.height);
-  background.width = map.width * scale;
-  background.height = map.height * scale;
-}
-
-function featherMap(parent, art, { left, w, height }) {
-  // A stationary alpha mask feathers both sides while the art scrolls beneath it.
-  const feather = Math.min(left / w, mapFeatherFraction);
-  const samples = 1024;
-  const data = new Uint8Array(samples * 4).fill(255);
-  for (let i = 0; i < samples; i += 1) {
-    const distance = Math.min(i, samples - 1 - i) / (samples - 1);
-    const t = Math.min(1, distance / feather);
-    data[i * 4 + 3] = Math.round(255 * t * t * (3 - 2 * t));
+function drawRoadGuide(parent, road, { left, w }) {
+  const [first, ...rest] = road;
+  const track = graphics(parent, 'route-road').moveTo(left + first.x * w, first.y);
+  const dots = graphics(parent, 'route-dots');
+  const radius = clamp(w * .005, 2, 3.1);
+  let distanceToDot = 0;
+  let a = first;
+  for (const b of rest) {
+    const dx = (b.x - a.x) * w;
+    const dy = b.y - a.y;
+    const length = Math.hypot(dx, dy);
+    track.lineTo(left + b.x * w, b.y);
+    while (distanceToDot < length) {
+      const fraction = distanceToDot / length;
+      dots.circle(left + a.x * w + dx * fraction, a.y + dy * fraction, radius);
+      distanceToDot += 12;
+    }
+    distanceToDot -= length;
+    a = b;
   }
-  const source = new BufferImageSource({ resource: data, width: samples, height: 1, format: 'rgba8unorm' });
-  const texture = new Texture({ source });
-  const mask = parent.addChild(new Sprite({ texture, label: 'story-map-mask', x: left, eventMode: 'none' }));
-  mask.width = w;
-  mask.height = height;
-  mask.once('destroyed', () => texture.destroy(true));
-  art.setMask({ mask, channel: 'alpha' });
+  track.stroke({ color: 0x10182e, width: clamp(w * .023, 8, 16), cap: 'round', join: 'round' });
+  dots.fill(0x92f7eb);
+}
+
+function registeredStoryLayout(tiles, missionCount, view) {
+  const { left, w } = view;
+  const nativeWidth = tiles[0].width;
+  const scale = w / nativeWidth;
+  const road = [];
+  let height = 0;
+  const art = tiles.map(tile => {
+    const { id, texture, width, height: tileHeight } = tile;
+    if (width !== nativeWidth || width !== texture.width || tileHeight !== texture.height) {
+      throw new Error(`Story tile ${id} doesn't match its native artwork dimensions`);
+    }
+    const entry = tile.road[0];
+    const previous = road.at(-1);
+    if (previous && (entry.x / width !== previous.x || entry.y !== 0 || previous.y !== height)) {
+      throw new Error(`Story tile ${id} doesn't meet the previous road at its edge`);
+    }
+    for (const point of previous ? tile.road.slice(1) : tile.road) {
+      road.push({ x: point.x / width, y: height + point.y * scale, stop: point.stop });
+    }
+    const artTile = { id, texture, y: height, height: tileHeight * scale };
+    height += artTile.height;
+    return artTile;
+  });
+  const districtIndex = road.findIndex(point => point.stop === 'district');
+  const district = road[districtIndex];
+  const missionStops = road.slice(districtIndex + 1).filter(point => point.stop === 'mission');
+  if (!district || missionStops.length < missionCount) {
+    throw new Error('Story artwork needs a district and a calibrated road stop for each mission');
+  }
+  // Keep both endpoints on their authored stops as the chapter grows.
+  const stops = Array.from({ length: missionCount }, (_, index) => {
+    const fraction = index / Math.max(1, missionCount - 1);
+    return missionStops[Math.round((1 - fraction) * (missionStops.length - 1))];
+  });
+  return {
+    stops, district, height, signY: stops[0].y + clamp(w * .15, 54, 90),
+    drawTrack(track) { drawRoadGuide(track, road.slice(districtIndex, road.lastIndexOf(stops[0]) + 1), view); },
+    drawArt(parent) {
+      return art.map(tile => {
+        const node = group(parent, `story-tile:${tile.id}`, left, tile.y);
+        const sprite = node.addChild(new Sprite({ texture: tile.texture, label: 'map-tile', eventMode: 'none' }));
+        sprite.scale.set(scale);
+        return { node, height: tile.height };
+      });
+    },
+  };
 }
 
 function sceneStrip(parent, texture, view, band, overlap, mirrored) {
@@ -147,6 +166,44 @@ function sceneStrip(parent, texture, view, band, overlap, mirrored) {
   return strip;
 }
 
+function legacyStoryLayout(texture, missionCount, fixture, view) {
+  const { left, w, height } = view;
+  const bands = Math.ceil(missionCount / stops.length);
+  const band = Math.max(552, Math.round(w * 1.65), Math.ceil((height + 120) / bands));
+  const overlap = clamp(w * .20, 62, 112);
+  const missionStops = Array.from({ length: missionCount }, (_, index) => {
+    const strip = bands - 1 - Math.floor(index / stops.length);
+    const [x, y] = stops[index % stops.length];
+    return { x: strip % 2 ? 1 - x : x, y: (strip + y) * band, order: strip + y };
+  });
+  const district = { x: .29, y: .064 * band, order: .064 };
+  const first = missionStops[0];
+  const last = fixture ? missionStops.at(-1) : district;
+  const points = [...missionStops];
+  if (!fixture) points.push(district);
+  for (let strip = 0; strip < bands; strip += 1) {
+    points.push({ x: .37, y: strip * band, order: strip });
+    for (const [x, y, order = y] of bends) {
+      points.push({ x: strip % 2 ? 1 - x : x, y: (strip + y) * band, order: strip + order });
+    }
+  }
+  const route = points.filter(point => point.order >= last.order && point.order <= first.order);
+  route.sort((a, b) => a.order - b.order);
+  return {
+    stops: missionStops, district: fixture ? null : district, signY: (bands - 1 + .71) * band,
+    drawTrack(track) { drawRoute(track, routePoints(route, left, w), w); },
+    drawArt(parent, min, max) {
+      const art = [];
+      for (let strip = Math.floor(min / band); strip <= Math.floor((max + height) / band); strip += 1) {
+        const node = sceneStrip(parent, texture, view, band, overlap, strip % 2 !== 0);
+        node.y = strip * band;
+        art.push({ node, height: band + overlap });
+      }
+      return art;
+    },
+  };
+}
+
 function missionPin(parent, controls, entry, pinX, mapWidth, mapLeft, reveal) {
   const size = clamp(mapWidth * .117, 42, 59);
   const radius = size / 2;
@@ -175,79 +232,76 @@ function missionPin(parent, controls, entry, pinX, mapWidth, mapLeft, reveal) {
   }
   text(node, stateLabel, captionX + 7, size - 16, { size: 10, color: accent });
   const circle = graphics(node, 'mission-pin');
-  circle.circle(nodeX, radius + 3, radius).fill(0x08172e);
+  circle.position.set(nodeX, radius);
+  circle.circle(0, 3, radius).fill(0x08172e);
   if (entry.status === 'play') {
-    circle.circle(nodeX, radius, radius + 4).fill({ color: colors.aqua, alpha: .30 });
+    circle.circle(0, 0, radius + 4).fill({ color: colors.aqua, alpha: .30 });
   }
-  circle.circle(nodeX, radius, radius - 1).fill(entry.status === 'locked' ? 0x405b76 : accent)
+  circle.circle(0, 0, radius - 1).fill(entry.status === 'locked' ? 0x405b76 : accent)
     .stroke({ color: entry.status === 'locked' ? 0xd7e9fc : colors.paper, width: 1.5 });
-  circle.circle(nodeX, radius, radius - 5).stroke({ color: 0x263749, alpha: .55, width: 2 });
+  circle.circle(0, 0, radius - 5).stroke({ color: 0x263749, alpha: .55, width: 2 });
   text(node, String(entry.index + 1), nodeX, radius - .5, {
     size: size * .49, center: true, color: entry.status === 'locked' ? colors.paper : colors.ink, weight: '800',
   });
   if (entry.status === 'locked' || entry.status === 'replay') {
     const x = nodeX + radius * .66;
     const y = radius * 1.65;
-    circle.circle(x, y, 8).fill(0x0b1d35);
+    circle.circle(x - nodeX, y - radius, 8).fill(0x0b1d35);
     icon(node, entry.status === 'locked' ? 'lock' : 'check', x, y, 12, accent);
   }
   return { control, radius };
 }
 
-function districtPin(parent, x, width) {
+function districtPin(parent, x, { left, w }) {
   const node = group(parent, 'district:neon-strip', x, 0);
   const pin = graphics(node);
   pin.circle(0, 0, 19).fill(0x341633).stroke({ color: colors.pink, width: 2 });
   icon(node, 'lock', 0, 0, 18, colors.pink);
-  panel(node, 24, -23, Math.min(200, width * .66), 46, 0x351c3d, 0xe980b1);
-  text(node, 'NEON STRIP', 34, -18, { size: 15, color: 0xff99ca, weight: '800', label: 'district-name' });
-  text(node, 'District locked · Unavailable', 34, 2, { size: clamp(width / 27, 10, 13), label: 'district-status' });
+  const toRight = x <= left + w / 2;
+  const room = toRight ? left + w - x : x - left;
+  const labelWidth = Math.min(200, w * .66, room - 30);
+  const labelX = toRight ? 24 : -24 - labelWidth;
+  text(node, 'NEON STRIP', labelX + 10, -18, { size: 15, color: 0xff99ca, weight: '800', label: 'district-name' });
+  const status = text(node, 'District locked · Unavailable', labelX + 10, 2,
+    { size: clamp(w / 27, 10, 13), width: labelWidth - 20, label: 'district-status' });
+  const plaque = panel(node, labelX, -23, labelWidth, Math.max(46, status.height + 30), 0x351c3d, 0xe980b1);
+  node.setChildIndex(plaque, 0);
   return { node, radius: 0 };
 }
 
 function story(parent, textures, content, progress, view, controls, scroll) {
   const { width, height, left, w, header, navY } = view;
-  const bands = Math.ceil(content.chapter.missions.length / stops.length);
-  const band = Math.max(552, Math.round(w * 1.65), Math.ceil((height + 120) / bands));
-  const overlap = clamp(w * .20, 62, 112);
+  const missions = content.chapter.missions;
+  const layout = !content.fixture && textures.storyTiles
+    ? registeredStoryLayout(textures.storyTiles, missions.length, view)
+    : legacyStoryLayout(textures.map, missions.length, content.fixture, view);
   const dragArea = target(parent, controls, {
     id: 'story-map', name: 'Scrollable chapter map', x: left + 4, y: header,
     w: w - 8, h: Math.max(1, navY - header), role: 'region',
   });
   dragArea.node.eventMode = 'none';
-  if (left) storyBackground(parent, textures.map, view);
+  if (left || layout.height < height) drawPortraitBackdrop(parent, textures.map, view, { label: 'story-background' });
   const art = group(parent, 'city-art');
   art.eventMode = 'none';
-  if (left) featherMap(parent, art, view);
+  featherPortraitArt(parent, art, view, 'story-map-mask');
   const track = group(parent, 'winding-route');
   track.eventMode = 'none';
   const pins = group(parent, 'story-pins');
-  const entries = content.chapter.missions.map((mission, index) => {
-    const strip = bands - 1 - Math.floor(index / stops.length);
-    const [x, y] = stops[index % stops.length];
+  const entries = missions.map((mission, index) => {
     const status = index < progress.cleared.length ? 'replay' : index === progress.cleared.length ? 'play' : 'locked';
-    return { id: mission.id, title: mission.title, index, x: strip % 2 ? 1 - x : x, y: (strip + y) * band, status };
+    return { id: mission.id, title: mission.title, index, ...layout.stops[index], status };
   });
-  const points = entries.map(entry => ({ x: entry.x, y: entry.y, order: entry.y / band }));
-  const district = { x: .29, y: .064 * band, order: .064 };
-  const first = points[0];
-  const last = content.fixture ? points.at(-1) : district;
+  const { district } = layout;
+  const first = entries[0];
+  const last = district ?? entries.at(-1);
   const lowerPinY = Math.max(header + 31, Math.min(navY - 36, height * .71));
   const upperPinY = Math.min(navY - 40, Math.max(header + 44, height * .29));
-  const min = Math.min(last.y - upperPinY, first.y - lowerPinY);
-  const max = first.y - lowerPinY;
-  // The overlapping art can extend to the viewport edges while the route ends at its pins.
-  for (let strip = Math.floor(min / band); strip <= Math.floor((max + height) / band); strip += 1) {
-    sceneStrip(art, textures.map, view, band, overlap, strip % 2 !== 0).y = strip * band;
-  }
-  if (!content.fixture) points.push(district);
-  for (let b = 0; b < bands; b += 1) {
-    points.push({ x: .37, y: b * band, order: b });
-    for (const [x, y, order = y] of bends) points.push({ x: b % 2 ? 1 - x : x, y: (b + y) * band, order: b + order });
-  }
-  const route = points.filter(point => point.order >= last.order && point.order <= first.order);
-  route.sort((a, b) => a.order - b.order);
-  drawRoute(track, routePoints(route, left, w), w);
+  const artEnd = Math.max(0, layout.height - height);
+  const scrollTarget = y => layout.height === undefined ? y : clamp(y, 0, artEnd);
+  const max = scrollTarget(first.y - lowerPinY);
+  const min = Math.min(scrollTarget(last.y - upperPinY), max);
+  const tiles = layout.drawArt(art, min, max);
+  layout.drawTrack(track);
   const displays = entries.map(entry => {
     const reveal = () => {
       const index = entry.index;
@@ -258,12 +312,12 @@ function story(parent, textures, content, progress, view, controls, scroll) {
     const { control, radius } = missionPin(pins, controls, entry, left + entry.x * w, w, left, reveal);
     return { ...entry, control, radius, node: control.node };
   });
-  if (!content.fixture) {
-    displays.push({ ...district, ...districtPin(pins, left + district.x * w, w) });
+  if (district) {
+    displays.push({ ...district, ...districtPin(pins, left + district.x * w, view) });
     const node = group(pins, 'chapter-sign', left + 10, 0);
     panel(node, 0, -12, 99, 24, 0x28233b, 0xc68d54, 6);
     text(node, content.chapter.title, 8, -8, { size: 12, color: colors.gold });
-    displays.push({ node, y: (bands - 1 + .71) * band, radius: 0 });
+    displays.push({ node, y: layout.signY, radius: 0 });
   }
   fade(parent, 0, 0, width, Math.min(214, height * .31), 0x081223, [[0, 1], [.42, .88], [1, 0]]);
   fade(parent, 0, navY - 68, width, height - navY + 68, 0x071222, [[0, 0], [.53, .81], [1, 1]]);
@@ -273,9 +327,9 @@ function story(parent, textures, content, progress, view, controls, scroll) {
     if (!initial && offset === scroll.offset) return false;
     scroll.offset = offset;
     art.y = track.y = -scroll.offset;
-    for (const strip of art.children) {
-      const y = strip.y - scroll.offset;
-      strip.visible = y <= height && y + band + overlap >= 0;
+    for (const tile of tiles) {
+      const y = tile.node.y - scroll.offset;
+      tile.node.visible = y <= height && y + tile.height >= 0;
     }
     for (const { node, y, radius, control } of displays) {
       const screenY = y - scroll.offset;
@@ -320,18 +374,18 @@ function navigation(parent, phase, { left, w, navY }, controls) {
   }
 }
 
-const titles = { home: 'Palmera Bay', garage: 'Garage', shop: 'Shop', daily: 'Daily Missions' };
+const titles = { home: 'Palmera Bay', shop: 'Shop', daily: 'Daily Missions' };
 
-export function showMenu(parent, textures, content, phase, progress, size, controls, scroll) {
-  const { width, height } = size;
-  const w = Math.min(width, 720);
-  const left = (width - w) / 2;
+export function showMenu(parent, textures, content, phase, progress, size, controls, scroll, garage) {
+  const frame = portraitFrame(size);
+  if (phase === 'garage') return showGarage(parent, frame, controls, garage.view, garage);
+  const { width, height, left, w } = frame;
   const title = content.fixture && phase === 'home' ? content.chapter.title : titles[phase];
   const titleSize = content.fixture && phase === 'home' ? clamp(w * .06, 20, 35) : clamp(w * .077, 23, 48);
   const navY = height - 58;
   const complete = !content.fixture && progress.cleared.length === content.chapter.missions.length;
   const header = 68 + titleSize + (content.fixture ? 37 : complete ? 14 : 0);
-  const view = { width, height, left, w, header, navY };
+  const view = { ...frame, header, navY };
   let map;
 
   if (phase === 'home') {
@@ -342,25 +396,10 @@ export function showMenu(parent, textures, content, phase, progress, size, contr
     const detailX = (width - Math.min(w - 28, 520)) / 2;
     const detailW = width - detailX * 2;
     const detail = group(parent, 'menu-detail', detailX, 116);
-    if (phase === 'garage') {
-      for (const [i, id] of progress.ownedVehicleIds.entries()) {
-        const vehicle = vehicles[id];
-        const y = i * 76;
-        panel(detail, 0, y, detailW, 66, 0x23344e, colors.edge);
-        const preview = car(detail, vehicle, 'garage-vehicle');
-        preview.position.set(31, y + 33);
-        preview.scale.set(1.42);
-        text(detail, vehicle.name, 59, y + 10, { size: 19, label: 'owned-vehicle' });
-        text(detail, `Tier ${vehicle.tier} · ${vehicle.category} · ${vehicle.maxDamage} condition pips`, 59, y + 35, {
-          size: 13, color: colors.faded, width: detailW - 69,
-        });
-      }
-    } else {
-      panel(detail, 0, 0, detailW, 104, 0x23344e, colors.edge);
-      icon(detail, phase, detailW / 2, 31, 25, colors.aqua);
-      text(detail, phase === 'shop' ? 'The Shop is currently unavailable.' : 'Daily Missions are currently unavailable.',
-        detailW / 2, 66, { size: 15, center: true, color: colors.faded, label: 'unavailable' });
-    }
+    panel(detail, 0, 0, detailW, 104, 0x23344e, colors.edge);
+    icon(detail, phase, detailW / 2, 31, 25, colors.aqua);
+    text(detail, phase === 'shop' ? 'The Shop is currently unavailable.' : 'Daily Missions are currently unavailable.',
+      detailW / 2, 66, { size: 15, center: true, color: colors.faded, label: 'unavailable' });
   }
 
   const headerView = group(parent, 'menu-header', left + 13, 13);
