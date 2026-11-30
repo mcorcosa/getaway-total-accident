@@ -1,4 +1,5 @@
 import { vehicles } from './vehicles.mjs';
+import { compileRoadStrip, makePolygonSurface, rectangleRegion, regionContains, regionOverlapsRect, splitLine } from './road-strips.mjs';
 
 export const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 
@@ -12,6 +13,7 @@ export function inside(rect, point) {
 }
 
 export function onRoad(map, point) {
+  if (map.regions) return polygonFor(map).contains(point);
   return map.roads.some(road => inside(road, point)) &&
     !map.obstacles.some(obstacle => inside(obstacle, point));
 }
@@ -46,6 +48,7 @@ function interval(rect, from, to) {
 }
 
 export function roadLine(map, from, to) {
+  if (map.regions) return polygonFor(map).line(from, to);
   if (map.obstacles.some(obstacle => interval(obstacle, from, to))) return false;
   const spans = map.roads.map(road => interval(road, from, to)).filter(Boolean);
   spans.sort((a, b) => a[0] - b[0]);
@@ -60,6 +63,14 @@ export function roadLine(map, from, to) {
 
 const bodySkin = .025;
 const wallsByMap = new WeakMap();
+const polygonsByMap = new WeakMap();
+
+function polygonFor(map) {
+  if (!polygonsByMap.has(map)) polygonsByMap.set(map, makePolygonSurface({
+    ...map.regions, solid: map.obstacles.map(rectangleRegion),
+  }));
+  return polygonsByMap.get(map);
+}
 
 function exposedWalls(map) {
   if (wallsByMap.has(map)) return wallsByMap.get(map);
@@ -116,8 +127,18 @@ function bodyWalls(map, from, to, radius) {
   const xMax = Math.max(from.x, to.x) + radius;
   const yMin = Math.min(from.y, to.y) - radius;
   const yMax = Math.max(from.y, to.y) + radius;
-  return exposedWalls(map).filter(wall => wall.x + wall.rx >= xMin && wall.x - wall.rx <= xMax &&
+  const walls = map.regions ? polygonWalls(map) : exposedWalls(map);
+  return walls.filter(wall => wall.x + wall.rx >= xMin && wall.x - wall.rx <= xMax &&
     wall.y + wall.ry >= yMin && wall.y - wall.ry <= yMax);
+}
+
+function polygonWalls(map) {
+  if (!wallsByMap.has(map)) wallsByMap.set(map, polygonFor(map).boundary().map(edge => {
+    const { from, to } = edge;
+    return { ...edge, x: (from.x + to.x) / 2, y: (from.y + to.y) / 2,
+      rx: Math.abs(to.x - from.x) / 2, ry: Math.abs(to.y - from.y) / 2 };
+  }));
+  return wallsByMap.get(map);
 }
 
 // An oriented rectangle swept along a straight segment is a convex polygon.
@@ -127,10 +148,13 @@ function touchingWall(wall, pose, halfLength, halfWidth, dx, dy) {
   const uy = Math.sin(pose.heading);
   const x = wall.x - pose.x;
   const y = wall.y - pose.y;
+  const extent = (ax, ay) => wall.from
+    ? Math.abs((wall.to.x - wall.from.x) * ax + (wall.to.y - wall.from.y) * ay) / 2
+    : wall.rx * Math.abs(ax) + wall.ry * Math.abs(ay);
   const overlapsOn = (ax, ay) => Math.abs(x * ax + y * ay) <=
     halfLength * Math.abs(ux * ax + uy * ay) + halfWidth * Math.abs(ux * ay - uy * ax) +
-    Math.abs(dx * ax + dy * ay) + wall.rx * Math.abs(ax) + wall.ry * Math.abs(ay);
-  return overlapsOn(wall.nx, wall.ny) && (!wall.rx || !wall.ry || overlapsOn(-wall.ny, wall.nx)) &&
+    Math.abs(dx * ax + dy * ay) + extent(ax, ay);
+  return overlapsOn(wall.nx, wall.ny) && (wall.from || !wall.rx || !wall.ry || overlapsOn(-wall.ny, wall.nx)) &&
     overlapsOn(ux, uy) && overlapsOn(-uy, ux) &&
     ((!dx && !dy) || overlapsOn(-dy, dx));
 }
@@ -149,6 +173,14 @@ function wallContact(wall, pose, vehicle) {
   const support = value => Math.abs(value) < .028 ? 0 : -Math.sign(value);
   const length = vehicle.length / 2 * support(wall.nx * ux + wall.ny * uy);
   const width = vehicle.width / 2 * support(wall.ny * ux - wall.nx * uy);
+  if (wall.from) {
+    const sx = wall.to.x - wall.from.x;
+    const sy = wall.to.y - wall.from.y;
+    const dx = pose.x + ux * length - uy * width - wall.from.x;
+    const dy = pose.y + uy * length + ux * width - wall.from.y;
+    const t = Math.max(0, Math.min(1, (dx * sx + dy * sy) / (sx * sx + sy * sy)));
+    return { x: wall.from.x + sx * t, y: wall.from.y + sy * t, nx: wall.nx, ny: wall.ny, fullFace: false };
+  }
   const clamp = (value, center, extent) => Math.min(center + extent, Math.max(center - extent, value));
   const along = wall.nx ? pose.y - wall.y : pose.x - wall.x;
   const halfSpan = wall.nx ? (Math.abs(uy) * vehicle.length + Math.abs(ux) * vehicle.width) / 2 :
@@ -319,7 +351,7 @@ export function overlaps(a, b, margin) {
     a.y + a.height + margin > b.y && a.y - margin < b.y + b.height;
 }
 
-function blocksFor(roads, obstacles, reserved) {
+function blocksFor(roads, obstacles, reserved, stripReservations = []) {
   const blocks = [...obstacles];
   for (const road of roads) {
     const horizontal = road.width >= road.height;
@@ -338,7 +370,8 @@ function blocksFor(roads, obstacles, reserved) {
             { x: road.x + offset, y: side < 0 ? road.y - depth - 12 : road.y + road.height + 12, width, height: depth } :
             { x: side < 0 ? road.x - depth - 12 : road.x + road.width + 12, y: road.y + offset, width: depth, height: width };
           if (roads.some(other => overlaps(block, other, 8)) || blocks.some(other => overlaps(block, other, 8)) ||
-              reserved.some(other => overlaps(block, other, 8))) continue;
+              reserved.some(other => overlaps(block, other, 8)) ||
+              stripReservations.some(strip => regionOverlapsRect(strip.sidewalk, expand(block, 8)))) continue;
           blocks.push(block);
           spacing = width + 12;
           break;
@@ -418,7 +451,7 @@ export function cityGeometry(scenery) {
     const water = (scenery.canals ?? []).map(canal => canal.water);
     const ground = cutRects(streets.map(street => expand(street, 59)), water);
     const reserved = [...scenery.trainingWalls, ...scenery.garages.map(garage => garage.footprint), ...water];
-    const blocks = blocksFor(streets, scenery.obstacles, reserved);
+    const blocks = blocksFor(streets, scenery.obstacles, reserved, scenery.roadStrips);
     geometryByScenery.set(scenery, { streets, ground, blocks });
   }
   return geometryByScenery.get(scenery);
@@ -529,6 +562,18 @@ function makePlayerSurface(scenery, activeRoads, canalShore) {
   const perimeter = exposedWalls({ roads: ground, obstacles: [] }).map(wall => insideWallStrip(wall, seawallDepth));
   const seawalls = cutRects(perimeter, banks.map(bank => bank.band));
   scenery.fences = fences;
+  if (scenery.roadStrips) {
+    const sidewalks = scenery.roadStrips.map(strip => strip.sidewalk);
+    return {
+      roads: ground,
+      obstacles: [...blocks, ...hardStructures, ...barriers, ...canalShore],
+      regions: {
+        ground: [...ground.map(rectangleRegion), ...sidewalks],
+        closed: scenery.surroundings.map(rectangleRegion),
+        openings: [...openings.map(rectangleRegion), ...sidewalks],
+      },
+    };
+  }
   return { roads: ground, obstacles: [...blocks, ...hardStructures, ...barriers, ...closed, ...seawalls, ...canalShore] };
 }
 
@@ -537,25 +582,39 @@ function dryProps(pieces, water) {
   return water.length ? props.filter(prop => !water.some(rect => inside(rect, prop))) : props;
 }
 
-function makeScenery(world, pieces, roads, garages, canals, water) {
+function makeScenery(world, pieces, roads, garages, canals, water, roadStrips) {
   const vicinity = world.pieces.filter(piece => pieces.includes(piece) ||
     (!piece.activeOnly && pieces.some(active => near(piece.bounds, active.bounds, neighborhoodReach))));
   const inactive = vicinity.filter(piece => !pieces.includes(piece));
   const surroundings = cutRects(inactive.flatMap(piece => piece.roads), water);
-  const wallOnly = piece => piece.activeOnly && piece.roads.length === 0;
+  const wallOnly = piece => piece.activeOnly && piece.roads.length === 0 && !piece.roadStrips?.length;
   const trainingWalls = pieces.filter(wallOnly).flatMap(piece => piece.obstacles ?? []);
   const obstacles = vicinity.filter(piece => !wallOnly(piece)).flatMap(piece => (piece.obstacles ?? []).filter(obstacle =>
     pieces.includes(piece) || !roads.some(road => near(obstacle, road, 5))));
+  const closures = surroundings.flatMap(road => closureSpans(road, roads))
+    .filter(closure => !roadStrips.some(strip => regionOverlapsRect(strip.sidewalk, closure)));
   return {
     roads: cutRects(vicinity.flatMap(piece => piece.roads), water),
     surroundings,
     obstacles: cutRects(obstacles, water),
     garages,
     trainingWalls: cutRects(trainingWalls, water),
-    props: dryProps(vicinity, water),
-    closures: surroundings.flatMap(road => closureSpans(road, roads)),
+    props: dryProps(vicinity, water).filter(prop => !roadStrips.some(({ asphalt }) => {
+      const [width, height] = propFootprints[prop.kind];
+      const diameter = Math.hypot(width, height);
+      return regionOverlapsRect(asphalt, expand({ ...prop, width: 0, height: 0 }, diameter / 2));
+    })),
+    closures,
+    ...(roadStrips.length && { roadStrips }),
     ...(canals.length && { canals }),
   };
+}
+
+const compiledStrips = new WeakMap();
+
+function compiledStrip(strip) {
+  if (!compiledStrips.has(strip)) compiledStrips.set(strip, compileRoadStrip(strip));
+  return compiledStrips.get(strip);
 }
 
 export function makeMap(world, pieceIds, { driveOnLand = false } = {}) {
@@ -568,6 +627,7 @@ export function makeMap(world, pieceIds, { driveOnLand = false } = {}) {
   const canals = pieces.flatMap(piece => (piece.canals ?? []).map(canalGeometry));
   const water = canals.map(canal => canal.water);
   const roads = cutRects(pieces.flatMap(piece => piece.roads), water);
+  const roadStrips = pieces.flatMap(piece => (piece.roadStrips ?? []).map(compiledStrip));
   const neighbors = new Map(nodes.map(node => [node.id, new Set()]));
   for (const [a, b] of pieces.flatMap(piece => piece.navLinks ?? [])) {
     if (neighbors.has(a) && neighbors.has(b)) {
@@ -576,11 +636,11 @@ export function makeMap(world, pieceIds, { driveOnLand = false } = {}) {
     }
   }
   const garages = pieces.flatMap(piece => (piece.garages ?? []).map(garageGeometry));
-  const scenery = makeScenery(world, pieces, roads, garages, canals, water);
+  const scenery = makeScenery(world, pieces, roads, garages, canals, water, roadStrips);
   const canalShore = canals.flatMap(({ banks }) => [...banks.west.shore, ...banks.east.shore]);
   const obstacles = cutRects(pieces.flatMap(piece => piece.obstacles ?? [])
     .concat(garages.flatMap(garage => garage.walls)), water).concat(canalShore);
-  const props = dryProps(pieces, water);
+  const props = dryProps(pieces, water).filter(prop => scenery.props.includes(prop));
   const treeTrunks = props.filter(prop => prop.kind === 'tree').flatMap(prop => {
     const [width, height] = propFootprints.tree;
     return cutRects([{ x: prop.x - width / 2, y: prop.y - height / 2, width, height }], water)
@@ -588,18 +648,20 @@ export function makeMap(world, pieceIds, { driveOnLand = false } = {}) {
   });
   const playerSurface = driveOnLand ? makePlayerSurface(scenery, roads, canalShore) : null;
   // Only the player's body sees trunks. Patrol paths and point checks keep their original surface.
-  const surface = playerSurface ?? { roads, obstacles };
+  const regions = roadStrips.length ? { ground: [...roads.map(rectangleRegion), ...roadStrips.map(strip => strip.asphalt)] } : null;
+  const surface = playerSurface ?? { roads, obstacles, ...(regions && { regions }) };
   return {
     pieces,
     roads,
     obstacles,
+    ...(regions && { regions }),
     bounds: { x: minX, y: minY, width: maxX - minX, height: maxY - minY },
     nodes,
     neighbors,
     scenery,
     ...(canals.length && { canals }),
     ...(playerSurface && { playerSurface }),
-    ...(treeTrunks.length && { bodySurface: { roads: surface.roads, obstacles: [...surface.obstacles, ...treeTrunks] } }),
+    ...(treeTrunks.length && { bodySurface: { ...surface, obstacles: [...surface.obstacles, ...treeTrunks] } }),
     treeTrunks,
     softProps: props.filter(prop => prop.kind !== 'tree'),
   };
@@ -622,7 +684,7 @@ export function withParkedCars(map, parkedCars = []) {
     ...map,
     parkedCars: cars,
     bodySurface: {
-      roads: surface.roads,
+      roads: surface.roads, ...(surface.regions && { regions: surface.regions }),
       obstacles: [...surface.obstacles, ...cars.map(car => car.footprint)],
     },
   };
@@ -630,14 +692,30 @@ export function withParkedCars(map, parkedCars = []) {
 
 const physicsWallsByMap = new WeakMap();
 
-// Gameplay uses these rectangles only to create fixed Rapier colliders.
+// Keep authored solids and exposed terrain boundaries in the fixed Rapier world.
 export function physicsWalls(map) {
   const known = physicsWallsByMap.get(map);
   if (known) return known;
   const movingFootprints = new Set(map.parkedCars?.map(car => car.footprint));
   const surface = map.bodySurface ?? map.playerSurface ?? map;
   const obstacles = surface.obstacles.filter(rect => !movingFootprints.has(rect));
-  if (!map.playerSurface) {
+  if (surface.regions) {
+    const openings = (map.canals ?? []).flatMap(canal => canal.crossings.flatMap(crossing =>
+      [crossing.west.mouth, crossing.east.mouth].map(mouth => rectangleRegion({
+        x: mouth.x - .01, y: mouth.y, width: .02, height: mouth.height,
+      }))));
+    const polygon = polygonFor({ ...surface, obstacles });
+    const boundary = [];
+    for (const edge of polygon.boundary()) {
+      for (const [from, to] of splitLine(edge.from, edge.to, openings)) {
+        const middle = { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 };
+        if (obstacles.some(rect => inside(rect, { x: middle.x - edge.nx * .001, y: middle.y - edge.ny * .001 }))) continue;
+        if (openings.some(opening => regionContains(opening, middle))) continue;
+        boundary.push({ ...edge, from, to });
+      }
+    }
+    obstacles.push(...boundary);
+  } else if (!map.playerSurface) {
     const depth = 3.6;
     const perimeter = exposedWalls({ roads: surface.roads, obstacles: [] }).map(wall =>
       insideWallStrip({ ...wall, nx: -wall.nx, ny: -wall.ny }, depth));

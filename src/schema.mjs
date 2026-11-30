@@ -1,5 +1,6 @@
 import { vehicles } from './vehicles.mjs';
 import { prepareTraffic } from './traffic.mjs';
+import { compileRoadStrip, regionOverlapsRect } from './road-strips.mjs';
 import { behind, bodyFits, canalGeometry, garageGeometry, inside, makeMap, onRoad, propFootprints, roadLine, withParkedCars } from './world.mjs';
 
 function check(condition, path, message) {
@@ -130,6 +131,8 @@ export function validateWorld(world) {
   array(world.pieces, `${root}.pieces`, 1);
   const pieceIds = new Set();
   const wallOnlyIds = new Set();
+  const stripPieceIds = new Set();
+  const stripIds = new Set();
   const nodes = new Map();
   const propIds = new Set();
   const garageIds = new Set();
@@ -147,8 +150,30 @@ export function validateWorld(world) {
     }
     array(piece.roads, `${path}.roads`, piece.activeOnly === true ? 0 : 1);
     piece.roads.forEach((road, i) => rectangle(road, `${path}.roads[${i}]`));
+    const strips = optionalArray(piece.roadStrips, `${path}.roadStrips`);
+    if (strips.length) {
+      check(piece.activeOnly === true, `${path}.activeOnly`, 'pieces with road strips must be active-only');
+      stripPieceIds.add(piece.id);
+    }
+    strips.forEach((strip, i) => {
+      const field = `${path}.roadStrips[${i}]`;
+      object(strip, field);
+      id(strip.id, `${field}.id`);
+      unique(strip.id, stripIds, `${field}.id`);
+      positive(strip.width, `${field}.width`);
+      array(strip.centerline, `${field}.centerline`, 4);
+      check(strip.centerline.length === 4, `${field}.centerline`, 'expected four cubic control points');
+      strip.centerline.forEach((control, j) => point(control, `${field}.centerline[${j}]`));
+      let geometry;
+      try {
+        geometry = compileRoadStrip(strip);
+      } catch (error) {
+        throw new Error(`${field}: ${error.message}`, { cause: error });
+      }
+      check(geometry.asphalt.points.every(p => inside(piece.bounds, p)), field, 'asphalt outline must fit the piece bounds');
+    });
     const obstacles = optionalArray(piece.obstacles, `${path}.obstacles`);
-    if (piece.roads.length === 0) {
+    if (piece.roads.length === 0 && !strips.length) {
       check(obstacles.length > 0, `${path}.obstacles`, 'an active-only piece without roads needs at least one obstacle');
       wallOnlyIds.add(piece.id);
     }
@@ -185,11 +210,15 @@ export function validateWorld(world) {
     });
   });
   // A mission-only wall can close a shared link. Include it for graph entries that require that piece.
-  const sharedPieceIds = [...pieceIds].filter(pieceId => !wallOnlyIds.has(pieceId));
+  const sharedPieceIds = [...pieceIds].filter(pieceId => !wallOnlyIds.has(pieceId) && !stripPieceIds.has(pieceId));
   const sharedMap = makeMap(world, sharedPieceIds);
+  const navigationMaps = new Map();
   function navigationMap(...owners) {
-    const walls = owners.filter(pieceId => wallOnlyIds.has(pieceId));
-    return walls.length ? makeMap(world, [...sharedPieceIds, ...new Set(walls)]) : sharedMap;
+    const extras = [...new Set(owners.filter(pieceId => wallOnlyIds.has(pieceId) || stripPieceIds.has(pieceId)))].sort();
+    if (!extras.length) return sharedMap;
+    const key = extras.join('/');
+    if (!navigationMaps.has(key)) navigationMaps.set(key, makeMap(world, [...sharedPieceIds, ...extras]));
+    return navigationMaps.get(key);
   }
   for (const { node, pieceId } of nodes.values()) {
     check(onRoad(navigationMap(pieceId), node), `${root} navigation node "${node.id}"`, 'place the node on drivable road');
@@ -380,6 +409,17 @@ export function validateChapter(chapter, world) {
       unique(pieceId, pieces, `${path}.mapPieceIds`);
     }
     const map = makeMap(world, mission.mapPieceIds);
+    for (const strip of map.scenery.roadStrips ?? []) {
+      const field = `${path}.mapPieceIds strip "${strip.id}"`;
+      check(strip.ends.every(end => map.roads.some(road => inside(road, end))), field,
+        'both endpoints must join selected paved roads');
+      const hard = [...map.scenery.obstacles, ...map.scenery.trainingWalls,
+        ...map.scenery.garages.flatMap(garage => garage.walls)];
+      check(!hard.some(rect => regionOverlapsRect(strip.asphalt, rect)), field,
+        'asphalt intersects a solid structure');
+      check(!(map.canals ?? []).some(canal => regionOverlapsRect(strip.sidewalk, canal.water)), field,
+        'strip and sidewalk must stay clear of water');
+    }
     validateSegment(mission, path, map);
     if (mission.bonus !== undefined) {
       validateBonus(mission, `${path}.bonus`, map);

@@ -27,6 +27,7 @@ const copied = [
   'src/pixi/world-view.mjs',
   'src/renderer.mjs',
   'src/rapier-physics.mjs',
+  'src/road-strips.mjs',
   'src/save.mjs',
   'src/schema.mjs',
   'src/simulation.mjs',

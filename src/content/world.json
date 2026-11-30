@@ -1026,6 +1026,623 @@
           "height": 70
         }
       ]
+    },
+    {
+      "id": "canal-northwest-sweep",
+      "activeOnly": true,
+      "bounds": {
+        "x": 78,
+        "y": 78,
+        "width": 200,
+        "height": 200
+      },
+      "roads": [],
+      "roadStrips": [
+        {
+          "id": "canal-northwest-sweep-road",
+          "width": 76,
+          "centerline": [
+            {
+              "x": 128,
+              "y": 228
+            },
+            {
+              "x": 128,
+              "y": 172.771525
+            },
+            {
+              "x": 172.771525,
+              "y": 128
+            },
+            {
+              "x": 228,
+              "y": 128
+            }
+          ]
+        }
+      ],
+      "navNodes": [
+        {
+          "id": "canal-northwest-sweep-00",
+          "x": 128,
+          "y": 228
+        },
+        {
+          "id": "canal-northwest-sweep-01",
+          "x": 129.308831,
+          "y": 211.779481
+        },
+        {
+          "id": "canal-northwest-sweep-02",
+          "x": 133.098066,
+          "y": 196.392266
+        },
+        {
+          "id": "canal-northwest-sweep-03",
+          "x": 139.161818,
+          "y": 182.044243
+        },
+        {
+          "id": "canal-northwest-sweep-04",
+          "x": 147.294199,
+          "y": 168.941299
+        },
+        {
+          "id": "canal-northwest-sweep-05",
+          "x": 157.289322,
+          "y": 157.289322
+        },
+        {
+          "id": "canal-northwest-sweep-06",
+          "x": 168.941299,
+          "y": 147.294199
+        },
+        {
+          "id": "canal-northwest-sweep-07",
+          "x": 182.044243,
+          "y": 139.161818
+        },
+        {
+          "id": "canal-northwest-sweep-08",
+          "x": 196.392266,
+          "y": 133.098066
+        },
+        {
+          "id": "canal-northwest-sweep-09",
+          "x": 211.779481,
+          "y": 129.308831
+        },
+        {
+          "id": "canal-northwest-sweep-10",
+          "x": 228,
+          "y": 128
+        }
+      ],
+      "navLinks": [
+        [
+          "canal-northwest-sweep-00",
+          "canal-northwest-sweep-01"
+        ],
+        [
+          "canal-northwest-sweep-01",
+          "canal-northwest-sweep-02"
+        ],
+        [
+          "canal-northwest-sweep-02",
+          "canal-northwest-sweep-03"
+        ],
+        [
+          "canal-northwest-sweep-03",
+          "canal-northwest-sweep-04"
+        ],
+        [
+          "canal-northwest-sweep-04",
+          "canal-northwest-sweep-05"
+        ],
+        [
+          "canal-northwest-sweep-05",
+          "canal-northwest-sweep-06"
+        ],
+        [
+          "canal-northwest-sweep-06",
+          "canal-northwest-sweep-07"
+        ],
+        [
+          "canal-northwest-sweep-07",
+          "canal-northwest-sweep-08"
+        ],
+        [
+          "canal-northwest-sweep-08",
+          "canal-northwest-sweep-09"
+        ],
+        [
+          "canal-northwest-sweep-09",
+          "canal-northwest-sweep-10"
+        ],
+        [
+          "canal-northwest-sweep-00",
+          "west-mid"
+        ],
+        [
+          "canal-northwest-sweep-00",
+          "west-north"
+        ],
+        [
+          "canal-northwest-sweep-10",
+          "north-garage"
+        ],
+        [
+          "canal-northwest-sweep-10",
+          "west-north"
+        ]
+      ]
+    },
+    {
+      "id": "canal-northeast-sweep",
+      "activeOnly": true,
+      "bounds": {
+        "x": 298,
+        "y": 78,
+        "width": 200,
+        "height": 200
+      },
+      "roads": [],
+      "roadStrips": [
+        {
+          "id": "canal-northeast-sweep-road",
+          "width": 76,
+          "centerline": [
+            {
+              "x": 448,
+              "y": 228
+            },
+            {
+              "x": 448,
+              "y": 172.771525
+            },
+            {
+              "x": 403.228475,
+              "y": 128
+            },
+            {
+              "x": 348,
+              "y": 128
+            }
+          ]
+        }
+      ],
+      "navNodes": [
+        {
+          "id": "canal-northeast-sweep-00",
+          "x": 448,
+          "y": 228
+        },
+        {
+          "id": "canal-northeast-sweep-01",
+          "x": 446.691169,
+          "y": 211.779481
+        },
+        {
+          "id": "canal-northeast-sweep-02",
+          "x": 442.901934,
+          "y": 196.392266
+        },
+        {
+          "id": "canal-northeast-sweep-03",
+          "x": 436.838182,
+          "y": 182.044243
+        },
+        {
+          "id": "canal-northeast-sweep-04",
+          "x": 428.705801,
+          "y": 168.941299
+        },
+        {
+          "id": "canal-northeast-sweep-05",
+          "x": 418.710678,
+          "y": 157.289322
+        },
+        {
+          "id": "canal-northeast-sweep-06",
+          "x": 407.058701,
+          "y": 147.294199
+        },
+        {
+          "id": "canal-northeast-sweep-07",
+          "x": 393.955757,
+          "y": 139.161818
+        },
+        {
+          "id": "canal-northeast-sweep-08",
+          "x": 379.607734,
+          "y": 133.098066
+        },
+        {
+          "id": "canal-northeast-sweep-09",
+          "x": 364.220519,
+          "y": 129.308831
+        },
+        {
+          "id": "canal-northeast-sweep-10",
+          "x": 348,
+          "y": 128
+        }
+      ],
+      "navLinks": [
+        [
+          "canal-northeast-sweep-00",
+          "canal-northeast-sweep-01"
+        ],
+        [
+          "canal-northeast-sweep-01",
+          "canal-northeast-sweep-02"
+        ],
+        [
+          "canal-northeast-sweep-02",
+          "canal-northeast-sweep-03"
+        ],
+        [
+          "canal-northeast-sweep-03",
+          "canal-northeast-sweep-04"
+        ],
+        [
+          "canal-northeast-sweep-04",
+          "canal-northeast-sweep-05"
+        ],
+        [
+          "canal-northeast-sweep-05",
+          "canal-northeast-sweep-06"
+        ],
+        [
+          "canal-northeast-sweep-06",
+          "canal-northeast-sweep-07"
+        ],
+        [
+          "canal-northeast-sweep-07",
+          "canal-northeast-sweep-08"
+        ],
+        [
+          "canal-northeast-sweep-08",
+          "canal-northeast-sweep-09"
+        ],
+        [
+          "canal-northeast-sweep-09",
+          "canal-northeast-sweep-10"
+        ],
+        [
+          "canal-northeast-sweep-00",
+          "east-mid"
+        ],
+        [
+          "canal-northeast-sweep-00",
+          "east-north"
+        ],
+        [
+          "canal-northeast-sweep-10",
+          "north-garage"
+        ],
+        [
+          "canal-northeast-sweep-10",
+          "east-north"
+        ]
+      ]
+    },
+    {
+      "id": "canal-east-central-diagonal",
+      "activeOnly": true,
+      "bounds": {
+        "x": 236,
+        "y": 868,
+        "width": 264,
+        "height": 344
+      },
+      "roads": [],
+      "roadStrips": [
+        {
+          "id": "canal-east-central-diagonal-road",
+          "width": 80,
+          "centerline": [
+            {
+              "x": 448,
+              "y": 1160
+            },
+            {
+              "x": 394.666667,
+              "y": 1080
+            },
+            {
+              "x": 341.333333,
+              "y": 1000
+            },
+            {
+              "x": 288,
+              "y": 920
+            }
+          ]
+        }
+      ],
+      "navLinks": [
+        [
+          "east-run-lower",
+          "central-cross-middle"
+        ]
+      ]
+    },
+    {
+      "id": "canal-lower-s-link",
+      "activeOnly": true,
+      "bounds": {
+        "x": 78,
+        "y": 1230,
+        "width": 420,
+        "height": 270
+      },
+      "roads": [],
+      "roadStrips": [
+        {
+          "id": "canal-lower-s-link-road",
+          "width": 76,
+          "centerline": [
+            {
+              "x": 128,
+              "y": 1450
+            },
+            {
+              "x": 238,
+              "y": 1450
+            },
+            {
+              "x": 338,
+              "y": 1280
+            },
+            {
+              "x": 448,
+              "y": 1280
+            }
+          ]
+        }
+      ],
+      "navNodes": [
+        {
+          "id": "canal-lower-s-link-00",
+          "x": 128,
+          "y": 1450
+        },
+        {
+          "id": "canal-lower-s-link-01",
+          "x": 141.699363,
+          "y": 1449.139178
+        },
+        {
+          "id": "canal-lower-s-link-02",
+          "x": 155.303241,
+          "y": 1446.655093
+        },
+        {
+          "id": "canal-lower-s-link-03",
+          "x": 168.820313,
+          "y": 1442.695313
+        },
+        {
+          "id": "canal-lower-s-link-04",
+          "x": 182.259259,
+          "y": 1437.407407
+        },
+        {
+          "id": "canal-lower-s-link-05",
+          "x": 195.628762,
+          "y": 1430.938947
+        },
+        {
+          "id": "canal-lower-s-link-06",
+          "x": 208.9375,
+          "y": 1423.4375
+        },
+        {
+          "id": "canal-lower-s-link-07",
+          "x": 222.194155,
+          "y": 1415.050637
+        },
+        {
+          "id": "canal-lower-s-link-08",
+          "x": 235.407407,
+          "y": 1405.925926
+        },
+        {
+          "id": "canal-lower-s-link-09",
+          "x": 248.585938,
+          "y": 1396.210938
+        },
+        {
+          "id": "canal-lower-s-link-10",
+          "x": 261.738426,
+          "y": 1386.053241
+        },
+        {
+          "id": "canal-lower-s-link-11",
+          "x": 274.873553,
+          "y": 1375.600405
+        },
+        {
+          "id": "canal-lower-s-link-12",
+          "x": 288,
+          "y": 1365
+        },
+        {
+          "id": "canal-lower-s-link-13",
+          "x": 301.126447,
+          "y": 1354.399595
+        },
+        {
+          "id": "canal-lower-s-link-14",
+          "x": 314.261574,
+          "y": 1343.946759
+        },
+        {
+          "id": "canal-lower-s-link-15",
+          "x": 327.414063,
+          "y": 1333.789063
+        },
+        {
+          "id": "canal-lower-s-link-16",
+          "x": 340.592593,
+          "y": 1324.074074
+        },
+        {
+          "id": "canal-lower-s-link-17",
+          "x": 353.805845,
+          "y": 1314.949363
+        },
+        {
+          "id": "canal-lower-s-link-18",
+          "x": 367.0625,
+          "y": 1306.5625
+        },
+        {
+          "id": "canal-lower-s-link-19",
+          "x": 380.371238,
+          "y": 1299.061053
+        },
+        {
+          "id": "canal-lower-s-link-20",
+          "x": 393.740741,
+          "y": 1292.592593
+        },
+        {
+          "id": "canal-lower-s-link-21",
+          "x": 407.179688,
+          "y": 1287.304688
+        },
+        {
+          "id": "canal-lower-s-link-22",
+          "x": 420.696759,
+          "y": 1283.344907
+        },
+        {
+          "id": "canal-lower-s-link-23",
+          "x": 434.300637,
+          "y": 1280.860822
+        },
+        {
+          "id": "canal-lower-s-link-24",
+          "x": 448,
+          "y": 1280
+        }
+      ],
+      "navLinks": [
+        [
+          "canal-lower-s-link-00",
+          "canal-lower-s-link-01"
+        ],
+        [
+          "canal-lower-s-link-01",
+          "canal-lower-s-link-02"
+        ],
+        [
+          "canal-lower-s-link-02",
+          "canal-lower-s-link-03"
+        ],
+        [
+          "canal-lower-s-link-03",
+          "canal-lower-s-link-04"
+        ],
+        [
+          "canal-lower-s-link-04",
+          "canal-lower-s-link-05"
+        ],
+        [
+          "canal-lower-s-link-05",
+          "canal-lower-s-link-06"
+        ],
+        [
+          "canal-lower-s-link-06",
+          "canal-lower-s-link-07"
+        ],
+        [
+          "canal-lower-s-link-07",
+          "canal-lower-s-link-08"
+        ],
+        [
+          "canal-lower-s-link-08",
+          "canal-lower-s-link-09"
+        ],
+        [
+          "canal-lower-s-link-09",
+          "canal-lower-s-link-10"
+        ],
+        [
+          "canal-lower-s-link-10",
+          "canal-lower-s-link-11"
+        ],
+        [
+          "canal-lower-s-link-11",
+          "canal-lower-s-link-12"
+        ],
+        [
+          "canal-lower-s-link-12",
+          "canal-lower-s-link-13"
+        ],
+        [
+          "canal-lower-s-link-13",
+          "canal-lower-s-link-14"
+        ],
+        [
+          "canal-lower-s-link-14",
+          "canal-lower-s-link-15"
+        ],
+        [
+          "canal-lower-s-link-15",
+          "canal-lower-s-link-16"
+        ],
+        [
+          "canal-lower-s-link-16",
+          "canal-lower-s-link-17"
+        ],
+        [
+          "canal-lower-s-link-17",
+          "canal-lower-s-link-18"
+        ],
+        [
+          "canal-lower-s-link-18",
+          "canal-lower-s-link-19"
+        ],
+        [
+          "canal-lower-s-link-19",
+          "canal-lower-s-link-20"
+        ],
+        [
+          "canal-lower-s-link-20",
+          "canal-lower-s-link-21"
+        ],
+        [
+          "canal-lower-s-link-21",
+          "canal-lower-s-link-22"
+        ],
+        [
+          "canal-lower-s-link-22",
+          "canal-lower-s-link-23"
+        ],
+        [
+          "canal-lower-s-link-23",
+          "canal-lower-s-link-24"
+        ],
+        [
+          "canal-lower-s-link-00",
+          "west-run-lower"
+        ],
+        [
+          "canal-lower-s-link-00",
+          "west-run-far"
+        ],
+        [
+          "canal-lower-s-link-24",
+          "east-run-lower"
+        ],
+        [
+          "canal-lower-s-link-24",
+          "east-run-far"
+        ]
+      ]
     }
   ]
 }

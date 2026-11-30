@@ -113,9 +113,10 @@ export function createPhysics(map, playerStart, vehicle, { traffic = [], patrol,
       prop.kind === 'bush' ? .009 : .014));
   }
   for (const wall of physicsWalls(map)) {
-    const collider = world.createCollider(api.ColliderDesc.cuboid(wall.width / (2 * units), wall.height / (2 * units))
+    const shape = wall.from ? api.ColliderDesc.segment(rescale(wall.from, 1 / units), rescale(wall.to, 1 / units)) :
+      api.ColliderDesc.cuboid(wall.width / (2 * units), wall.height / (2 * units))
       .setTranslation((wall.x + wall.width / 2) / units, (wall.y + wall.height / 2) / units)
-      .setFriction(.06).setRestitution(0).setContactSkin(.023));
+    const collider = world.createCollider(shape.setFriction(.06).setRestitution(0).setContactSkin(.023));
     fixed.set(collider.handle, wall);
     if (wall.prop) names.set(collider.handle, { id: wall.prop.id, kind: 'tree', collider });
   }
@@ -154,8 +155,8 @@ export function createPhysics(map, playerStart, vehicle, { traffic = [], patrol,
     if (point) {
       const worldPoint = rescale(point, units);
       const wall = fixed.get(other);
-      if (wall && Math.abs(direction.x) > .99) worldPoint.x = direction.x < 0 ? wall.x : wall.x + wall.width;
-      if (wall && Math.abs(direction.y) > .99) worldPoint.y = direction.y < 0 ? wall.y : wall.y + wall.height;
+      if (wall && !wall.from && Math.abs(direction.x) > .99) worldPoint.x = direction.x < 0 ? wall.x : wall.x + wall.width;
+      if (wall && !wall.from && Math.abs(direction.y) > .99) worldPoint.y = direction.y < 0 ? wall.y : wall.y + wall.height;
       return worldPoint;
     }
     const cosine = Math.cos(playerPose.heading);

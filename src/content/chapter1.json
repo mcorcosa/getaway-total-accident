@@ -43,7 +43,7 @@
       "minTier": 1,
       "defaultVehicleId": "city-hatchback",
       "allowVehicleSelection": true,
-      "mapPieceIds": ["canal-west", "canal-west-approach", "canal-west-run", "canal-north", "canal-north-run"],
+      "mapPieceIds": ["canal-west", "canal-west-approach", "canal-west-run", "canal-north", "canal-north-run", "canal-northwest-sweep"],
       "spawn": { "x": 128, "y": 1480, "heading": -1.5707963267948966 },
       "objective": {
         "kind": "delivery",
@@ -59,7 +59,7 @@
       "minTier": 1,
       "defaultVehicleId": "city-hatchback",
       "allowVehicleSelection": true,
-      "mapPieceIds": ["canal-east", "canal-east-approach", "canal-east-run", "canal-north", "canal-north-run"],
+      "mapPieceIds": ["canal-east", "canal-east-approach", "canal-east-run", "canal-north", "canal-north-run", "canal-northeast-sweep"],
       "spawn": { "x": 448, "y": 1550, "heading": -1.5707963267948966 },
       "objective": {
         "kind": "delivery",
@@ -123,7 +123,7 @@
       "minTier": 1,
       "defaultVehicleId": "city-hatchback",
       "allowVehicleSelection": true,
-      "mapPieceIds": ["canal-west", "canal-east", "canal-north", "canal-south", "canal-entry", "canal-entry-run", "canal-north-run"],
+      "mapPieceIds": ["canal-west", "canal-east", "canal-north", "canal-south", "canal-entry", "canal-entry-run", "canal-north-run", "canal-northwest-sweep", "canal-northeast-sweep"],
       "spawn": { "x": 288, "y": 1290, "heading": -1.5707963267948966 },
       "objective": {
         "kind": "delivery",
@@ -139,7 +139,7 @@
       "minTier": 1,
       "defaultVehicleId": "city-hatchback",
       "allowVehicleSelection": true,
-      "mapPieceIds": ["canal-west", "canal-west-approach", "canal-west-run", "canal-north"],
+      "mapPieceIds": ["canal-west", "canal-west-approach", "canal-west-run", "canal-north", "canal-northwest-sweep"],
       "spawn": { "x": 390, "y": 128, "heading": 3.141592653589793 },
       "objective": {
         "kind": "pickup-delivery",
@@ -158,7 +158,7 @@
       "minTier": 1,
       "defaultVehicleId": "city-hatchback",
       "allowVehicleSelection": true,
-      "mapPieceIds": ["canal-west", "canal-west-approach", "canal-west-run", "canal-east", "canal-east-approach", "canal-east-run", "canal-north", "canal-south", "canal-lower-cross", "canal-central-cross", "canal-training-garage-spur"],
+      "mapPieceIds": ["canal-west", "canal-west-approach", "canal-west-run", "canal-east", "canal-east-approach", "canal-east-run", "canal-north", "canal-south", "canal-lower-cross", "canal-central-cross", "canal-training-garage-spur", "canal-east-central-diagonal"],
       "spawn": { "x": 448, "y": 1550, "heading": -1.5707963267948966 },
       "objective": {
         "kind": "pickup-delivery",
@@ -178,7 +178,7 @@
       "minTier": 1,
       "defaultVehicleId": "city-hatchback",
       "allowVehicleSelection": true,
-      "mapPieceIds": ["canal-west", "canal-west-approach", "canal-west-run", "canal-east", "canal-east-approach", "canal-east-run", "canal-north", "canal-south", "canal-lower-cross"],
+      "mapPieceIds": ["canal-west", "canal-west-approach", "canal-west-run", "canal-east", "canal-east-approach", "canal-east-run", "canal-north", "canal-south", "canal-lower-cross", "canal-lower-s-link"],
       "spawn": { "x": 448, "y": 1530, "heading": -1.5707963267948966 },
       "objective": {
         "kind": "pickup-delivery",
@@ -205,7 +205,7 @@
       "minTier": 1,
       "defaultVehicleId": "city-hatchback",
       "allowVehicleSelection": true,
-      "mapPieceIds": ["canal-west", "canal-west-approach", "canal-west-run", "canal-east", "canal-east-approach", "canal-east-run", "canal-north", "canal-south", "canal-lower-cross", "canal-entry", "canal-entry-run"],
+      "mapPieceIds": ["canal-west", "canal-west-approach", "canal-west-run", "canal-east", "canal-east-approach", "canal-east-run", "canal-north", "canal-south", "canal-lower-cross", "canal-entry", "canal-entry-run", "canal-northwest-sweep", "canal-northeast-sweep"],
       "spawn": { "x": 288, "y": 800, "heading": -1.5707963267948966 },
       "objective": {
         "kind": "pickup-delivery",
@@ -392,7 +392,7 @@
       "minTier": 1,
       "defaultVehicleId": "city-hatchback",
       "allowVehicleSelection": true,
-      "mapPieceIds": ["canal-west", "canal-east", "canal-west-approach", "canal-east-approach", "canal-west-run", "canal-east-run", "canal-south", "canal-central-cross", "canal-lower-cross", "canal-far-cross"],
+      "mapPieceIds": ["canal-west", "canal-east", "canal-west-approach", "canal-east-approach", "canal-west-run", "canal-east-run", "canal-south", "canal-central-cross", "canal-lower-cross", "canal-far-cross", "canal-east-central-diagonal"],
       "spawn": { "x": 128, "y": 560, "heading": 1.5707963267948966 },
       "objective": {
         "kind": "pickup-delivery",
@@ -1101,7 +1101,7 @@
       "minTier": 1,
       "defaultVehicleId": "city-hatchback",
       "allowVehicleSelection": true,
-      "mapPieceIds": ["canal-west", "canal-east", "canal-west-approach", "canal-east-approach", "canal-west-run", "canal-east-run", "canal-north", "canal-south", "canal-central-cross", "canal-lower-cross", "canal-far-cross"],
+      "mapPieceIds": ["canal-west", "canal-east", "canal-west-approach", "canal-east-approach", "canal-west-run", "canal-east-run", "canal-north", "canal-south", "canal-central-cross", "canal-lower-cross", "canal-far-cross", "canal-east-central-diagonal", "canal-lower-s-link"],
       "spawn": { "x": 128, "y": 1500, "heading": 1.5707963267948966 },
       "objective": {
         "kind": "pickup-delivery",

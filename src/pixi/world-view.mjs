@@ -2,8 +2,9 @@ import { ColorMatrixFilter, Container, Matrix, Rectangle, Texture } from '../../
 import { readCarMotion } from '../car-motion.mjs';
 import { drivePresentation, driveShot, impactCameraOffset, lossCameraShot, markerGlowRadius, markerRingWidth } from '../renderer.mjs';
 import { STEP } from '../simulation.mjs';
+import { makePolygonSurface, rectangleRegion, regionContains, regionOverlapsRect, splitLine } from '../road-strips.mjs';
 import { vehicles } from '../vehicles.mjs';
-import { cityGeometry, closureBody, inside, overlaps } from '../world.mjs';
+import { cityGeometry, closureBody, inside, overlaps, physicsWalls } from '../world.mjs';
 import { getCityHatchbackTexture } from './assets.mjs';
 import { colors, graphics, group, icon } from './primitives.mjs';
 import { building, castShadow, grain } from './world-buildings.mjs';
@@ -246,7 +247,7 @@ function plants(parent, details, shadows, block, edge, index, streets, blocks, g
     { rotation: index * .78 });
 }
 
-function drawStreet(g, road, crossings) {
+function drawStreet(g, road, crossings, strips = []) {
   const { x, y, width, height } = road;
   const horizontal = width >= height;
   const span = horizontal ? width : height;
@@ -254,7 +255,8 @@ function drawStreet(g, road, crossings) {
     const length = Math.min(10, span - along);
     const dash = horizontal ? { x: x + along, y: y + height / 2, width: length, height: 1 } :
       { x: x + width / 2, y: y + along, width: 1, height: length };
-    if (!crossings.some(other => overlaps(dash, other, 5))) box(g, dash, grain(0x7b786c));
+    if (!crossings.some(other => overlaps(dash, other, 5)) &&
+        !strips.some(strip => regionOverlapsRect(strip.asphalt, dash))) box(g, dash, grain(0x7b786c));
   }
 }
 
@@ -300,11 +302,153 @@ function closureFences(parent, fences) {
   }
 }
 
+const center = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+const midIn = (shapes, a, b) => shapes.some(shape => regionContains(shape, center(a, b)));
+const strokeEdge = (graphics, from, to, style) => graphics.moveTo(from.x, from.y).lineTo(to.x, to.y).stroke(style);
+
+function trimStreetEdges(edges, shapes) {
+  if (!shapes.length) return edges;
+  return edges.flatMap(({ edge, openings }) => {
+    const { axis, across, from, to, line } = edge;
+    return splitLine({ [axis]: from, [across]: line }, { [axis]: to, [across]: line }, shapes)
+      .filter(([a, b]) => !midIn(shapes, a, b))
+      .map(([a, b]) => ({ edge: { ...edge, from: a[axis], to: b[axis] }, openings }));
+  });
+}
+
+function trimFences(fences, shapes) {
+  if (!fences || !shapes.length) return fences;
+  return fences.flatMap(fence => {
+    const { axis } = fence;
+    const size = axis === 'x' ? 'width' : 'height';
+    const end = { ...fence, [axis]: fence[axis] + fence[size] };
+    return splitLine(fence, end, shapes).filter(([a, b]) => !midIn(shapes, a, b))
+      .map(([a, b]) => ({ ...fence, [axis]: a[axis], [size]: b[axis] - a[axis] }));
+  });
+}
+
+function fillRegion(g, { points }, style) {
+  g.poly(points.flatMap(({ x, y }) => [x, y])).fill(style);
+}
+
+function paintStripDetails(parent, map, strips, sidewalks) {
+  const pavement = map.roads.map(rectangleRegion);
+  const asphalt = strips.map(strip => strip.asphalt);
+  const curb = graphics(parent, 'road-strip-curbs');
+  const union = makePolygonSurface({ ground: [...pavement, ...asphalt] });
+  for (const { from, to } of union.boundary()) {
+    if (midIn(asphalt, from, to)) strokeEdge(curb, from, to, { color: 0x92918a, width: 1.65 });
+  }
+  const lines = graphics(parent, 'road-strip-lane-markings');
+  for (const strip of strips) {
+    const mergeAreas = strip.stations.length === 2 ? pavement : [];
+    let distance = 0;
+    for (let i = 1; i < strip.stations.length; i += 1) {
+      const a = strip.stations[i - 1].center;
+      const b = strip.stations[i].center;
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const length = Math.hypot(dx, dy);
+      const at = along => ({ x: a.x + dx * along / length, y: a.y + dy * along / length });
+      for (let start = Math.floor(distance / 25) * 25 + 8; start < distance + length; start += 25) {
+        const low = Math.max(start - distance, 0);
+        const high = Math.min(start + 10 - distance, length);
+        if (high <= low) continue;
+        for (const [from, to] of splitLine(at(low), at(high), mergeAreas)) {
+          if (!midIn(mergeAreas, from, to)) strokeEdge(lines, from, to, { width: 1, color: 0x9a8b71 });
+        }
+      }
+      distance += length;
+    }
+  }
+  const barriers = graphics(parent, 'road-strip-boundaries');
+  for (const edge of physicsWalls(map)) {
+    if (!edge.from || !midIn(sidewalks, edge.from, edge.to)) continue;
+    const { from, to, nx, ny } = edge;
+    const middle = center(from, to);
+    const outside = { x: middle.x - nx * .02, y: middle.y - ny * .02 };
+    const closesStreet = map.scenery.surroundings.some(road => inside(road, outside));
+    strokeEdge(barriers, from, to, { color: 0x292f32, width: 3 });
+    strokeEdge(barriers, from, to, { color: closesStreet ? 0xeca762 : 0x747470, width: 1.2 });
+  }
+}
+
 function paintTrainingWall(g, wall, body, cap) {
   box(g, wall, body);
   const inset = Math.min(1.2, wall.width / 4, wall.height / 4);
   box(g, wall, cap, -inset);
   box(g, { ...wall, height: inset }, 0xb09b7b);
+}
+
+function paintWorksiteStock(g, wall, index) {
+  const horizontal = wall.width >= wall.height;
+  const x = wall.x + wall.width * (horizontal ? .37 + index * .11 : .5);
+  const y = wall.y + wall.height * (horizontal ? .5 : .41 + index * .08);
+  const stack = (along, across, length, depth, color) => box(g, horizontal ?
+    { x: x + along, y: y + across, width: length, height: depth } :
+    { x: x + across, y: y + along, width: depth, height: length }, color);
+  stack(-10, -6, 23, 15, { color: 0x221f1c, alpha: .68 });
+  if (index === 0) {
+    for (const offset of [-6.4, -1.6, 3.2]) {
+      stack(-11, offset, 21, 4, 0x384146);
+      stack(-10.4, offset + .34, 18.4, 1.04, 0x83908f);
+      stack(7.5, offset + .7, 2.45, 2.7, 0x222b2e);
+    }
+    for (const strap of [-5, 3]) stack(strap, -6.8, 1.2, 14.5, 0x5a4b3c);
+  } else {
+    stack(-11, -7, 21, 14.5, 0x393128);
+    for (const offset of [-6.2, -2.7, .8, 4.3]) {
+      stack(-10.3, offset, 19.5, 2.65, 0x8c704e);
+      stack(-10.3, offset, 19.5, .52, 0xb49565);
+    }
+    if (index === 1) {
+      for (const [along, across, length, depth] of [[-8.8, -5.3, 8.5, 9.5], [1.4, -3.2, 6.4, 7.5]]) {
+        stack(along, across, length, depth, 0x534132);
+        stack(along + .7, across + .6, length - 1.4, depth - 1.2, 0xaa8a5d);
+        stack(along + 1.4, across + 2.5, length - 2.8, .72, 0x756144);
+      }
+    } else {
+      stack(-8, -5, 14.5, 8.2, 0x6a5039);
+      for (const offset of [-4.7, -2, .7]) stack(-8, offset, 14.5, .92, 0xc3a77a);
+      for (const strap of [-5.3, 3.1]) stack(strap, -5.3, 1.28, 8.8, 0x474549);
+    }
+  }
+}
+
+function paintWorksite(g, wall, index, map) {
+  box(g, wall, 0x302a26);
+  const inset = Math.min(1.5, wall.width / 5, wall.height / 5);
+  box(g, wall, grain([0x806950, 0x75624f, 0x6b5c4d][index % 3]), -inset);
+  if (Math.min(wall.width, wall.height) < 28) return;
+
+  const patch = [[.12, .61], [.50, .42], [.85, .60], [.77, .77], [.34, .82]];
+  g.poly(patch.flatMap(([x, y]) => [wall.x + x * wall.width, wall.y + y * wall.height]))
+    .fill({ color: index % 2 ? 0x393631 : 0x443a31, alpha: .41 });
+  paintWorksiteStock(g, wall, index % 3);
+
+  for (const { axis, across, length, depth, sign } of edges) {
+    const from = wall[axis] + 1.5;
+    const to = wall[axis] + wall[length] - 1.5;
+    const line = wall[across] + (sign > 0 ? wall[depth] : 0);
+    const edge = { axis, across, length, depth, sign, line };
+    const band = (start, end, inset, thickness, color) =>
+      box(g, edgeRect(edge, start, end, -inset - thickness, thickness), color);
+    band(from, to, .6, 5.4, 0x403831);
+    band(from, to, .6, 3.6, sign < 0 ? 0x847b6c : 0x6e665b);
+    band(from, to, .6, .75, sign < 0 ? 0xa69b85 : 0x898171);
+    for (let start = from + 5.5, panel = 0; start + 9 < to - 3; start += 18, panel += 1) {
+      const lane = { [axis]: start + 4.5, [across]: line + sign * 2 };
+      if ((panel + index) % 4 === 3 || !map.roads.some(road => inside(road, lane)) ||
+          map.scenery.trainingWalls.some(other => inside(other, lane))) continue;
+      band(start - .5, start + 9.5, 1.05, 2.8, 0x504035);
+      band(start, start + 9, 1.12, 2.45, 0xe6a75a);
+      const stripe = [[2.3, 1.12], [4.1, 1.12], [6.8, 3.57], [5, 3.57]];
+      g.poly(stripe.flatMap(([offset, depth]) => {
+        const point = { [axis]: start + offset, [across]: line - sign * depth };
+        return [point.x, point.y];
+      })).fill(0x51382d);
+    }
+  }
 }
 
 function paintGarage(parent, { id, entrance, floor, threshold, walls }) {
@@ -336,6 +480,8 @@ function world(parent, map) {
   const reflections = group(scene, 'canal-reflections');
   const { scenery } = map;
   const { streets, ground, blocks } = cityGeometry(scenery);
+  const strips = scenery.roadStrips ?? [];
+  const sidewalks = strips.map(strip => strip.sidewalk);
   const garageLots = scenery.garages.map(garage => garage.footprint);
   const occupiedLots = [...blocks, ...scenery.trainingWalls, ...garageLots];
   const portals = (map.canals ?? []).flatMap(canal => canal.crossings.flatMap(crossing => [
@@ -343,12 +489,13 @@ function world(parent, map) {
     { ...crossing.east, id: crossing.id, side: 'east' },
   ]));
   const banks = rectangles => perimeter(rectangles).map(edge => ({ edge, openings: bankOpenings(edge, portals) }));
-  const shore = banks(ground);
-  const roadside = banks(streets);
+  const shore = trimStreetEdges(banks(ground), sidewalks);
+  const roadside = trimStreetEdges(banks(streets), sidewalks);
   const lots = graphics(scene, 'canal-blocks');
   // Paint the union so an intersecting street can never leave a seam across a lot.
   const paving = stone(0x4d5250);
   for (const lot of ground) box(lots, lot, paving);
+  for (const sidewalk of sidewalks) fillRegion(lots, sidewalk, paving);
   for (const { edge, openings } of shore) {
     for (const solid of solidBankEdges(edge, openings)) seawall(lots, solid);
   }
@@ -364,13 +511,16 @@ function world(parent, map) {
   const pavement = graphics(scene, 'active-streets');
   const asphalt = grain(0x222b34);
   for (const road of map.roads) box(pavement, road, asphalt);
+  for (const strip of strips) fillRegion(graphics(pavement, `road-strip:${strip.id}`), strip.asphalt, asphalt);
   const details = graphics(scene, 'street-details');
   for (const street of streets) {
-    drawStreet(details, street, streets.filter(other => other !== street && overlaps(street, other, 6)));
+    drawStreet(details, street, streets.filter(other => other !== street && overlaps(street, other, 6)), strips);
   }
+  if (strips.length) paintStripDetails(scene, map, strips, sidewalks);
   for (const portal of portals) takeoffMarks(scene, portal);
   const landMask = graphics(scene, 'land-lighting-mask');
   for (const lot of ground) landMask.rect(lot.x, lot.y, lot.width, lot.height);
+  for (const sidewalk of sidewalks) landMask.poly(sidewalk.points.flatMap(({ x, y }) => [x, y]));
   landMask.fill(0xffffff);
   const landLighting = group(scene, 'land-lighting');
   landLighting.mask = landMask;
@@ -403,12 +553,12 @@ function world(parent, map) {
   if (scenery.garages.length || scenery.trainingWalls.length) {
     const structures = group(scene, 'training-structures');
     for (const [index, wall] of scenery.trainingWalls.entries()) {
-      paintTrainingWall(graphics(structures, `training-wall:${index}`), wall, 0x383f40, 0x8f866d);
+      paintWorksite(graphics(structures, `training-wall:${index}`), wall, index, map);
     }
     for (const garage of scenery.garages) paintGarage(structures, garage);
   }
   const closures = group(scene, 'road-closures');
-  closureFences(closures, scenery.fences);
+  closureFences(closures, trimFences(scenery.fences, sidewalks));
   scenery.closures.forEach((closure, index) => roadClosure(closures, closure, index));
   const glints = reflections.children.filter(child => child.label === 'shore-lamp-shimmer');
   return (view, time = 0) => {
