@@ -1,9 +1,10 @@
-import { advanceCanalFlight, canalGroundEvent } from './canal-flight.mjs';
-import { prepareTraffic, trafficFrame } from './traffic.mjs';
+import { advanceCanalFlight, solvedCanalEvent } from './canal-flight.mjs';
+import { createPhysics, PHYSICS_STEP } from './rapier-physics.mjs';
+import { prepareTraffic } from './traffic.mjs';
 import { vehicles } from './vehicles.mjs';
-import { behind, bodyFits, distance, inside, onRoad, recoverBody, roadLine, sweepBody, sweepsProp } from './world.mjs';
+import { behind, bodyFits, distance, inside, onRoad, recoverBody, roadLine } from './world.mjs';
 
-export const STEP = 1 / 60;
+export const STEP = PHYSICS_STEP;
 export const NEUTRAL_INPUT = Object.freeze({ left: false, right: false, brake: false });
 
 const touchFullAuthorityPace = .35;
@@ -11,7 +12,6 @@ const touchTopAuthority = .80;
 const steeringReductionStartPace = .40;
 const steeringReductionEndPace = .67;
 const maxSteeringReduction = .08;
-const hardImpactSpeed = 70;
 const impactDuration = .24;
 const sparkSpread = [-.8, -.5, -.24, .1, .35, .7];
 const wrappedAngle = angle => Math.atan2(Math.sin(angle), Math.cos(angle));
@@ -120,22 +120,21 @@ function followEngine(drive, brake, dt) {
   engine.rpm = approach(engine.rpm, target, profile.rpmResponse * dt);
 }
 
-export function startDrive(segment, map, vehicle, damage = vehicle.maxDamage) {
-  const { x, y, heading } = recoverBody(map, vehicle, segment.spawn);
+export function startDrive(segment, map, vehicle, damage = vehicle.maxDamage, checkpoint) {
+  const { x, y, heading } = checkpoint?.player ?? recoverBody(map, vehicle, segment.spawn);
   const { patrol: rule, objective } = segment;
   const traffic = segment.traffic?.length ? prepareTraffic(segment.traffic, map) : null;
   const awardFloor = segment.awardVehicleId &&
     map.scenery?.garages?.find(garage => inside(garage.floor, objective.destination))?.floor;
-  return {
+  const drive = {
     segment, map, vehicle, damage,
-    player: { x, y, heading, travelHeading: heading, speed: 0 },
+    player: checkpoint ? { ...checkpoint.player } : { x, y, heading, travelHeading: heading, speed: 0 },
     powertrain: vehicle.powertrain?.kind === 'combustion'
       ? { gear: 1, rpm: vehicle.powertrain.idleRpm, shiftRemaining: 0 }
       : null,
     patrol: rule?.activation ? { ...rule.activation.spawn } : rule ? { ...behind(segment.spawn, rule.startGap), heading } : null,
     patrolActive: Boolean(rule && !rule.activation),
     heat: rule && !rule.activation ? 1 : 0,
-    ...(traffic && { trafficLoops: traffic, traffic: trafficFrame(traffic, 0), trafficContact: null }),
     ...(map.canals?.length && { flight: null, flightHeight: 0, flightEvent: null }),
     ...(objective.paintShop && { paintVisited: false }),
     ...(objective.takeover && { takeover: null }),
@@ -158,6 +157,21 @@ export function startDrive(segment, map, vehicle, damage = vehicle.maxDamage) {
     incidentTime: 0,
     outcome: null,
   };
+  const physicsCheckpoint = checkpoint && {
+    ...checkpoint.physics,
+    player: checkpoint.physics?.player ?? {
+      pose: checkpoint.player,
+      motion: { x: Math.cos(checkpoint.player.travelHeading) * checkpoint.player.speed,
+        y: Math.sin(checkpoint.player.travelHeading) * checkpoint.player.speed, angular: 0 },
+    },
+  };
+  drive.groundPhysics = createPhysics(map, drive.player, vehicle, { traffic: traffic ?? [], patrol: drive.patrol, checkpoint: physicsCheckpoint });
+  const initial = drive.groundPhysics.view();
+  if (checkpoint?.physics && drive.patrol && initial.patrol) drive.patrol = initial.patrol;
+  if (traffic) drive.traffic = initial.traffic;
+  if (initial.parked.size) drive.parkedPoses = initial.parked;
+  if (initial.props.size) drive.propPoses = initial.props;
+  return drive;
 }
 
 function setIncident(drive, message) {
@@ -198,95 +212,14 @@ function showImpact(drive, { x, y, nx, ny }, vx, vy, speed) {
   drive.impact = { x, y, nx, ny, force: speed, age: 0, duration: impactDuration, sparks };
 }
 
-function impactTurn(contact, pose, vehicle) {
-  const { nx, ny } = contact;
-  const arm = (contact.x - pose.x) * ny - (contact.y - pose.y) * nx;
-  if (Math.abs(arm) <= .6) return 0;
-  let blend = 1;
-  if (contact.fullFace) {
-    const angle = Math.abs(Math.cos(pose.heading) * ny - Math.sin(pose.heading) * nx);
-    const offSquare = Math.max(0, Math.min(1, (angle - .028) / .155));
-    blend = offSquare ** 2 * (3 - 2 * offSquare);
-  }
-  return Math.sign(arm) * (.087 + .122 * Math.min(1, Math.abs(arm) / (vehicle.width / 2))) * blend;
-}
-
 function applyPose(player, pose) {
   player.x = pose.x;
   player.y = pose.y;
   player.heading = wrappedAngle(pose.heading);
 }
 
-function brushProps(drive, from, to) {
-  const { map, vehicle, propHits, elapsed } = drive;
-  for (const prop of map.softProps ?? []) {
-    if (propHits.has(prop.id) || !sweepsProp(vehicle, from, to, prop)) continue;
-    const forwardX = Math.cos(from.heading);
-    const forwardY = Math.sin(from.heading);
-    const side = Math.sign((prop.y - from.y) * forwardX - (prop.x - from.x) * forwardY) || 1;
-    const x = to.x - from.x;
-    const y = to.y - from.y;
-    const length = Math.hypot(x, y);
-    const pushX = (length ? x / length : forwardX) - forwardY * side * .65;
-    const pushY = (length ? y / length : forwardY) + forwardX * side * .65;
-    const push = Math.hypot(pushX, pushY);
-    propHits.set(prop.id, { time: elapsed, dx: pushX / push, dy: pushY / push, side });
-  }
-}
-
-function hitTree(drive, { x, y, nx, ny }, speed) {
-  if (speed < 10) return;
-  const trunk = drive.map.treeTrunks?.find(box => x >= box.x - .006 && x <= box.x + box.width + .006 &&
-    y >= box.y - .006 && y <= box.y + box.height + .006);
-  if (trunk && !drive.propHits.has(trunk.prop.id)) {
-    drive.propHits.set(trunk.prop.id, { time: drive.elapsed, dx: nx, dy: ny, side: nx || ny });
-  }
-}
-
-// A square stop can make either initial turn grow the forward support of the
-// body. Allow a small, swept inward shift to turn clear at walking speed.
-function turnAtWall(map, vehicle, from, heading, allowPivot, trace) {
-  if (Math.abs(wrappedAngle(heading - from.heading)) < 1e-8) return from;
-  const turn = sweepBody(map, vehicle, from, { ...from, heading });
-  trace(from, turn.pose);
-  if (!turn.contact || !allowPivot) return turn.pose;
-  const { pose, contact: { nx, ny, fullFace } } = turn;
-  const arc = Math.hypot(vehicle.length, vehicle.width) / 2 * Math.abs(wrappedAngle(heading - pose.heading));
-  const limit = arc + .045;
-  const turnWithInset = (x, y, inset) => {
-    const move = sweepBody(map, vehicle, pose, { ...pose, x: pose.x + x * inset, y: pose.y + y * inset });
-    if (move.contact) return move;
-    return { ...sweepBody(map, vehicle, move.pose, { ...move.pose, heading }), via: move.pose };
-  };
-  const finish = turn => {
-    trace(pose, turn.via);
-    trace(turn.via, turn.pose);
-    return turn.pose;
-  };
-  for (const fraction of [.25, .5, 1]) {
-    const inset = limit * fraction;
-    const attempt = turnWithInset(nx, ny, inset);
-    if (!attempt.contact) return finish(attempt);
-    if (nx * attempt.contact.nx + ny * attempt.contact.ny === 0) {
-      const corner = turnWithInset(nx + attempt.contact.nx, ny + attempt.contact.ny, inset);
-      if (!corner.contact) return finish(corner);
-    }
-    if (!fullFace) {
-      // The ranked edge of a convex corner can face away from the actual gap.
-      // Try the other small offsets only if both the shift and the turn sweep clear.
-      for (const normal of [1, 0, -1]) {
-        for (const side of [-1, 1]) {
-          const corner = turnWithInset(nx * normal - ny * side, ny * normal + nx * side, inset);
-          if (!corner.contact) return finish(corner);
-        }
-      }
-    }
-  }
-  return pose;
-}
-
 function driveCar(drive, input, dt) {
-  const { player, vehicle, map } = drive;
+  const { player, vehicle } = drive;
   const from = { x: player.x, y: player.y, heading: player.heading };
   const steering = Number.isFinite(input.steering)
     ? Math.max(-1, Math.min(1, input.steering))
@@ -304,10 +237,8 @@ function driveCar(drive, input, dt) {
   const pull = forwardPull(drive, pace, target, input.brake, dt);
   const rate = input.brake ? 220 : player.speed > target ? vehicle.acceleration : pull;
   player.speed = approach(player.speed, target, rate * dt);
-  const deflection = drive.impactTurn * (1 - Math.exp(-16 * dt));
-  drive.impactTurn -= deflection;
-  if (Math.abs(drive.impactTurn) < .001) drive.impactTurn = 0;
-  const heading = wrappedAngle(player.heading + steering * turn * authority * steeringYawGain * dt + deflection);
+  const yaw = steering * turn * authority * steeringYawGain;
+  const heading = wrappedAngle(player.heading + yaw * dt);
   const slip = wrappedAngle(heading - player.travelHeading);
   // Large steering inputs at pace briefly trade tire grip for momentum along the old path.
   const steeringLoad = Math.max(0, (Math.abs(steering) - .56) / .44);
@@ -319,143 +250,53 @@ function driveCar(drive, input, dt) {
     slip * Math.min(1, dt * grip));
   const vx = Math.cos(player.travelHeading) * player.speed;
   const vy = Math.sin(player.travelHeading) * player.speed;
-  const next = { x: player.x + vx * dt, y: player.y + vy * dt, heading };
-  const ground = sweepBody(map, vehicle, from, next);
-  const moving = drive.traffic && sweepTraffic(vehicle, from, next, drive.traffic, dt);
-  const sweep = moving && moving.time < ground.time ? moving : ground;
-  const canal = map.canals?.length && canalGroundEvent(map, vehicle, from, next, ground, player);
-  if (canal && (!moving || canal.time < moving.time)) {
-    brushProps(drive, from, canal.pose);
-    applyFlightEvent(drive, canal);
-    return;
-  }
-  brushProps(drive, from, sweep.pose);
-  if (!sweep.contact) {
-    applyPose(player, sweep.pose);
-    if (!drive.contact || (bodyFits(map, vehicle, player, .65) && !touchesTraffic(vehicle, player, drive.traffic, .65))) {
-      drive.clearOfWall += dt;
-    }
-    else drive.clearOfWall = 0;
-    if (drive.clearOfWall >= .18) drive.contact = false;
-    leaveTireMarks(drive, from, wrappedAngle(player.heading - player.travelHeading));
-    return;
-  }
-  const { nx, ny } = sweep.contact;
-  if (sweep.actor) drive.trafficContact = sweep.actor;
-  const relativeX = vx - (sweep.actorVX ?? 0);
-  const relativeY = vy - (sweep.actorVY ?? 0);
-  const normal = Math.max(0, -(relativeX * nx + relativeY * ny));
-  hitTree(drive, sweep.contact, normal);
-  const hard = normal >= hardImpactSpeed;
-  if (!drive.contact && hard) {
-    drive.damage -= 1;
-    drive.contact = true;
-    setIncident(drive, 'Hard impact. Car condition dropped.');
-    showImpact(drive, sweep.contact, vx, vy, normal);
-    drive.impactTurn = impactTurn(sweep.contact, sweep.pose, vehicle);
-  }
-  drive.clearOfWall = 0;
-  const tx = relativeX + normal * nx;
-  const ty = relativeY + normal * ny;
-  const retention = hard ? .54 : normal ? .965 : 1;
-  const remaining = (1 - sweep.time) * dt * retention;
-  // Clear the requested turn before spending the remaining motion along the wall.
-  // Tangential speed can be high even when the curb has blocked the steering.
-  const steeringAtContact = steering !== 0 && !hard && !sweep.actor;
-  const trace = (start, end) => brushProps(drive, start, end);
-  const fromWall = steeringAtContact ? turnAtWall(map, vehicle, sweep.pose, heading, true, trace) : sweep.pose;
-  const slideTarget = {
-    ...fromWall,
-    x: fromWall.x + tx * remaining + (sweep.actorVX ?? 0) * (1 - sweep.time) * dt,
-    y: fromWall.y + ty * remaining + (sweep.actorVY ?? 0) * (1 - sweep.time) * dt,
-  };
-  const slideGround = sweepBody(map, vehicle, fromWall, slideTarget);
-  const slideMoving = drive.traffic && sweepTraffic(vehicle, fromWall, slideTarget, drive.traffic, dt, sweep.time, sweep.actor);
-  const slide = slideMoving && slideMoving.time < slideGround.time ? slideMoving : slideGround;
-  if (slide.actor) drive.trafficContact = slide.actor;
-  trace(fromWall, slide.pose);
-  player.speed = slide.contact ? 0 : Math.hypot(tx, ty) * retention;
-  const pose = steeringAtContact || sweep.actor || slideMoving === slide ? slide.pose :
-    turnAtWall(map, vehicle, slide.pose, heading, player.speed < 24, trace);
-  applyPose(player, pose);
-  if (player.speed > 6) player.travelHeading = Math.atan2(ty, tx);
-  drive.gripLoss = 0;
-  if (drive.damage === 0) drive.outcome = { kind: 'failure', reason: 'wrecked' };
-}
-
-const actorSurfaces = new WeakMap();
-
-function actorSurface(vehicle) {
-  if (!actorSurfaces.has(vehicle)) {
-    actorSurfaces.set(vehicle, {
-      roads: [{ x: -1e6, y: -1e6, width: 2e6, height: 2e6 }],
-      obstacles: [{ x: -vehicle.length / 2, y: -vehicle.width / 2, width: vehicle.length, height: vehicle.width }],
-    });
-  }
-  return actorSurfaces.get(vehicle);
-}
-
-function localPose(pose, origin) {
-  const dx = pose.x - origin.x;
-  const dy = pose.y - origin.y;
-  const cos = Math.cos(origin.heading);
-  const sin = Math.sin(origin.heading);
-  return { x: dx * cos + dy * sin, y: -dx * sin + dy * cos, heading: pose.heading - origin.heading };
-}
-
-function betweenPoses(from, to, fraction) {
-  return {
-    x: from.x + (to.x - from.x) * fraction, y: from.y + (to.y - from.y) * fraction,
-    heading: from.heading + wrappedAngle(to.heading - from.heading) * fraction,
-  };
-}
-
-function touchesTraffic(vehicle, pose, actors, clearance) {
-  return actors?.some(({ vehicleId, current }) => {
-    const other = vehicles[vehicleId];
-    return distance(pose, current) <= (Math.hypot(vehicle.length, vehicle.width) + Math.hypot(other.length, other.width)) / 2 + 2 &&
-      !bodyFits(actorSurface(other), vehicle, localPose(pose, current), clearance);
+  const solved = solveDrive(drive, {
+    velocity: { x: vx, y: vy }, yaw, acceleration: input.brake ? 220 : Math.max(450, rate),
+    pursuit: pursuitInput(drive, dt), elapsed: drive.elapsed,
   });
+  if (drive.damage === 0) drive.outcome = { kind: 'failure', reason: 'wrecked' };
+  leaveTireMarks(drive, from, wrappedAngle(player.heading - player.travelHeading));
+  return solved;
 }
 
-function sweepTraffic(vehicle, from, to, actors, dt, start = 0, exclude) {
-  let earliest;
-  for (const actor of actors) {
-    if (actor.id === exclude) continue;
-    const { previous, current } = actor;
-    const other = vehicles[actor.vehicleId];
-    const actorFrom = start ? betweenPoses(previous, current, start) : previous;
-    const reach = (Math.hypot(vehicle.length, vehicle.width) + Math.hypot(other.length, other.width)) / 2;
-    if (distance(from, actorFrom) > reach + distance(from, to) + distance(actorFrom, current) + .02) continue;
-    const hit = sweepBody(actorSurface(other), vehicle, localPose(from, actorFrom), localPose(to, current));
-    if (!hit.contact || (earliest && hit.time >= earliest.time)) continue;
-    const origin = betweenPoses(actorFrom, current, hit.time);
-    const cos = Math.cos(origin.heading);
-    const sin = Math.sin(origin.heading);
-    const { x, y, nx, ny, fullFace } = hit.contact;
-    earliest = {
-      time: hit.time, pose: betweenPoses(from, to, hit.time), actor: actor.id,
-      actorVX: (current.x - previous.x) / dt, actorVY: (current.y - previous.y) / dt,
-      contact: { x: origin.x + x * cos - y * sin, y: origin.y + x * sin + y * cos,
-        nx: nx * cos - ny * sin, ny: nx * sin + ny * cos, fullFace },
-    };
+function solveDrive(drive, input) {
+  const solved = drive.groundPhysics.step(input);
+  const { player, vehicle } = drive;
+  applyPose(player, solved.player);
+  const { x, y } = solved.velocity;
+  const speed = Math.hypot(x, y);
+  player.speed = speed < .0001 ? 0 : Math.abs(speed - vehicle.speed) < .001 ? vehicle.speed : speed;
+  if (speed > .15 && x * Math.cos(player.heading) + y * Math.sin(player.heading) > 0) {
+    player.travelHeading = Math.atan2(y, x);
+  } else if (solved.touching || player.speed === 0) {
+    player.travelHeading = player.heading;
   }
-  return earliest;
+  if (drive.patrol && solved.patrol) Object.assign(drive.patrol, solved.patrol);
+  if (drive.traffic) drive.traffic = solved.traffic;
+  drive.trafficContact = solved.trafficContact;
+  if (drive.parkedPoses) drive.parkedPoses = solved.parked;
+  if (drive.propPoses) drive.propPoses = solved.props;
+  drive.clearOfWall = solved.touching ? 0 : drive.clearOfWall + STEP;
+  drive.contact = drive.clearOfWall < .18;
+  for (const { id, dx, dy } of solved.propContacts) {
+    if (!drive.propHits.has(id)) drive.propHits.set(id, { time: drive.elapsed, dx, dy, side: dx < 0 ? -1 : 1 });
+  }
+  if (solved.impact) {
+    const { vx, vy, force, civilian } = solved.impact;
+    drive.damage -= 1;
+    setIncident(drive, civilian ? 'Civilian impact. Condition dropped.' : 'Hard impact. Car condition dropped.');
+    showImpact(drive, solved.impact, vx, vy, force);
+  }
+  return solved;
 }
 
 function applyFlightEvent(drive, event) {
-  applyPose(drive.player, event.pose);
   drive.flight = event.flight ?? null;
   drive.flightHeight = event.height;
   if (event.kind !== 'airborne') drive.flightEvent = event.kind;
-  if (event.kind === 'water') {
-    drive.outcome = { kind: 'failure', reason: 'water' };
-    return;
-  }
-  if (event.kind !== 'launch') {
-    drive.player.speed = event.speed;
-    drive.player.travelHeading = event.travelHeading;
-  }
+  if (event.kind === 'launch') drive.groundPhysics.air(true);
+  if (event.kind === 'landed') drive.groundPhysics.air(false);
+  if (event.kind === 'water') drive.outcome = { kind: 'failure', reason: 'water' };
 }
 
 function activatePatrol(drive, from, to) {
@@ -475,7 +316,10 @@ function takeOver(drive, from, to) {
   const objective = drive.segment.objective.takeover;
   if (!objective || drive.takeover) return false;
   const car = drive.map.parkedCars?.find(item => item.id === objective.parkedCarId);
-  if (!car || firstTouch(from, to, { ...car, radius: objective.radius }) === null) return false;
+  const parkedPose = car && drive.parkedPoses?.get(car.id);
+  if (!parkedPose || firstTouch(from, to, { ...parkedPose, radius: objective.radius }) === null) return false;
+  const newPose = drive.groundPhysics.takeOver(car.id);
+  if (!newPose) return false;
   const { map } = drive;
   const parkedCars = map.parkedCars.filter(item => item !== car);
   const bodySurface = { ...map.bodySurface, obstacles: map.bodySurface.obstacles.filter(item => item !== car.footprint) };
@@ -483,7 +327,8 @@ function takeOver(drive, from, to) {
   drive.takeover = { parkedCarId: car.id, vehicleId: car.vehicleId };
   drive.vehicle = vehicles[car.vehicleId];
   drive.damage = drive.vehicle.maxDamage;
-  const { x, y, heading } = car;
+  drive.parkedPoses.delete(car.id);
+  const { x, y, heading } = newPose;
   drive.player = { x, y, heading, travelHeading: heading, speed: 0 };
   drive.powertrain = drive.vehicle.powertrain?.kind === 'combustion'
     ? { gear: 1, rpm: drive.vehicle.powertrain.idleRpm, shiftRemaining: 0 } : null;
@@ -497,40 +342,40 @@ function takeOver(drive, from, to) {
   return true;
 }
 
-function updatePatrol(drive, dt) {
+function pursuitInput(drive, dt) {
   const { map, patrol, player, segment } = drive;
-  if (!patrol || !drive.patrolActive) return;
-  const rule = segment.patrol;
+  if (!patrol || !drive.patrolActive) return null;
   drive.nextRoute -= dt;
   if (drive.nextRoute <= 0 && !drive.flight) {
-    drive.patrolWaypoint = pursuitWaypoint(map, patrol, player);
+    const waypoint = pursuitWaypoint(map, patrol, player);
+    drive.patrolWaypoint = waypoint && { ...waypoint };
     drive.nextRoute = .12;
   }
   const target = drive.patrolWaypoint;
-  if (target) {
-    const gap = distance(patrol, target);
-    if (gap > .1) {
-      const fraction = Math.min(1, rule.speed * dt / gap);
-      const next = { x: patrol.x + (target.x - patrol.x) * fraction, y: patrol.y + (target.y - patrol.y) * fraction };
-      if (roadLine(map, patrol, next)) {
-        patrol.heading = Math.atan2(target.y - patrol.y, target.x - patrol.x);
-        Object.assign(patrol, next);
-      }
-    }
-  }
+  const gap = target ? distance(patrol, target) : 0;
+  if (gap <= .1) return { x: 0, y: 0 };
+  // When capture is possible, stop within its radius instead of pushing the player indefinitely.
+  const stopGap = gap <= segment.patrol.captureRadius && roadLine(map.playerSurface ?? map, patrol, player)
+    ? (25 + drive.vehicle.length) / 2 + 2 : 0;
+  const fraction = Math.min(segment.patrol.speed, Math.max(0, gap - stopGap) / dt) / gap;
+  const velocity = { x: (target.x - patrol.x) * fraction, y: (target.y - patrol.y) * fraction };
+  const next = { x: patrol.x + velocity.x * dt, y: patrol.y + velocity.y * dt };
+  return roadLine(map, patrol, next) || !onRoad(map, patrol) ? velocity : { x: 0, y: 0 };
+}
+
+function checkCapture(drive, dt) {
+  const { map, patrol, player, segment } = drive;
+  if (!patrol || !drive.patrolActive) return;
+  const rule = segment.patrol;
   const close = !drive.flight && distance(patrol, player) <= rule.captureRadius && roadLine(map.playerSurface ?? map, patrol, player);
   drive.capture = close ? drive.capture + dt : 0;
   if (drive.capture >= rule.captureSeconds) drive.outcome = { kind: 'failure', reason: 'busted' };
 }
 
-export function stepDrive(drive, input = NEUTRAL_INPUT, dt = STEP) {
+export function stepDrive(drive, input = NEUTRAL_INPUT) {
   if (drive.outcome) return drive.outcome;
-  const previousElapsed = drive.elapsed;
+  const dt = STEP;
   drive.elapsed += dt;
-  if (drive.trafficLoops) {
-    drive.traffic = trafficFrame(drive.trafficLoops, drive.elapsed, previousElapsed);
-    drive.trafficContact = null;
-  }
   const { segment: { objective }, player } = drive;
   drive.incidentTime = Math.max(0, drive.incidentTime - dt);
   if (drive.impact) {
@@ -538,17 +383,26 @@ export function stepDrive(drive, input = NEUTRAL_INPUT, dt = STEP) {
     if (drive.impact.age >= drive.impact.duration) drive.impact = null;
   }
   if (drive.flight) {
-    applyFlightEvent(drive, advanceCanalFlight(drive.map, drive.vehicle, drive.flight));
-    if (!drive.outcome) updatePatrol(drive, dt);
+    solveDrive(drive, { flight: true, pursuit: pursuitInput(drive, dt), elapsed: drive.elapsed });
+    applyFlightEvent(drive, advanceCanalFlight(drive.map, drive.vehicle, drive.flight, player));
+    drive.capture = 0;
     return drive.outcome;
   }
-  const from = { x: player.x, y: player.y };
-  driveCar(drive, input, dt);
+  const from = { x: player.x, y: player.y, heading: player.heading };
+  const solved = driveCar(drive, input, dt);
   followEngine(drive, input.brake, dt);
   if (drive.outcome) return drive.outcome;
+  if (drive.map.canals?.length && !solved.fixedTouching) {
+    const event = solvedCanalEvent(drive.map, drive.vehicle, from, player);
+    if (event) {
+      applyFlightEvent(drive, event);
+      drive.capture = 0;
+      return drive.outcome;
+    }
+  }
   activatePatrol(drive, from, player);
-  if (drive.flight || takeOver(drive, from, player)) {
-    updatePatrol(drive, dt);
+  if (takeOver(drive, from, player)) {
+    checkCapture(drive, dt);
     return drive.outcome;
   }
   let pickupAt = 0;
@@ -575,6 +429,7 @@ export function stepDrive(drive, input = NEUTRAL_INPUT, dt = STEP) {
   if (objective.paintShop && !drive.paintVisited && drive.patrolActive &&
       firstTouch(from, player, objective.paintShop) !== null) {
     drive.paintVisited = true;
+    drive.groundPhysics.retirePatrol();
     drive.patrol = null;
     drive.patrolWaypoint = null;
     drive.patrolActive = false;
@@ -604,7 +459,7 @@ export function stepDrive(drive, input = NEUTRAL_INPUT, dt = STEP) {
     drive.outcome = { kind: 'success' };
     return drive.outcome;
   }
-  updatePatrol(drive, dt);
+  checkCapture(drive, dt);
   return drive.outcome;
 }
 

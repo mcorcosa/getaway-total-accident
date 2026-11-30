@@ -114,23 +114,25 @@ test('the 21-job patrol can capture across open sidewalk while a facade blocks l
   const { world, chapter } = await authoredContent({ historical: true });
   const mission = chapter.missions[13];
   const map = makeMap(world, mission.mapPieceIds, { driveOnLand: true });
-  const open = startDrive(mission, map, hatchback);
-  open.player.x = 488;
+  const originalPatrol = { x: mission.spawn.x, y: mission.spawn.y + mission.patrol.startGap, heading: mission.spawn.heading };
+  const resume = (position, patrol) => startDrive(mission, map, hatchback, hatchback.maxDamage, {
+    player: { ...position, travelHeading: position.heading, speed: 0 },
+    physics: { actors: [{ id: 'police', pose: patrol }] },
+  });
+  const open = resume({ ...mission.spawn, x: 488 }, originalPatrol);
   assert.equal(onRoad(map, open.player), false);
   assert.ok(bodyFits(map, hatchback, open.player));
   while (!open.outcome && open.elapsed < 4) {
     const before = { ...open.patrol };
     stepDrive(open, { brake: true });
     assert.ok(onRoad(map, open.patrol));
-    assert.ok(distance(before, open.patrol) <= mission.patrol.speed * STEP + 1e-9);
+    assert.ok(distance(before, open.patrol) <= mission.patrol.speed * STEP + .001);
     if (open.outcome) assert.ok(open.capture >= mission.patrol.captureSeconds);
   }
   assert.deepEqual(open.outcome, { kind: 'failure', reason: 'busted' });
-  assert.ok(open.elapsed > 2.5 && open.elapsed < 2.7);
+  assert.ok(open.elapsed > 2.5 && open.elapsed < 3.4);
 
-  const hidden = startDrive(mission, map, hatchback);
-  Object.assign(hidden.player, { x: 504, y: 1093, heading: 0, travelHeading: 0 });
-  Object.assign(hidden.patrol, { x: 486, y: 1070.5 });
+  const hidden = resume({ x: 504, y: 1093, heading: 0 }, { x: 486, y: 1070.5, heading: 0 });
   assert.ok(bodyFits(map, hatchback, hidden.player));
   assert.ok(distance(hidden.player, hidden.patrol) < mission.patrol.captureRadius);
   assert.equal(roadLine(map.playerSurface, hidden.patrol, hidden.player), false);
@@ -444,8 +446,8 @@ test('the 21-job patrol travels at its fixed speed, captures a stopped player an
   assert.equal(distance(drive.player, patrol), mission.patrol.startGap);
 
   game.tick(NEUTRAL_INPUT);
-  assert.equal(drive.player.speed, hatchback.acceleration * STEP);
-  assert.ok(Math.abs(distance(patrol, drive.patrol) / STEP - originalRule.speed) < 1e-9);
+  assert.ok(Math.abs(drive.player.speed - hatchback.acceleration * STEP) < .001);
+  assert.ok(distance(patrol, drive.patrol) > 0 && distance(patrol, drive.patrol) < originalRule.speed * STEP);
   for (let step = 0; step < 40; step += 1) game.tick(NEUTRAL_INPUT);
   assert.equal(drive.player.speed, hatchback.speed);
 
@@ -999,7 +1001,9 @@ function playRedesignedRoute(game, mission, route) {
     const takeover = !priorTakeover && drive.takeover;
     if (takeover) {
       assert.equal(game.state.run.vehicleId, 'street-sedan');
-      assert.deepEqual(drive.player, { x: 596, y: 1305, heading: Math.PI / 2, travelHeading: Math.PI / 2, speed: 0 });
+      assert.ok(distance(drive.player, drive.parkedPoses.get(route.takeover) ?? { x: 596, y: 1305 }) < .002);
+      assert.ok(angleDifference(drive.player.heading, Math.PI / 2) < .001);
+      assert.equal(drive.player.speed, 0);
       assert.equal(drive.damage, drive.vehicle.maxDamage);
       assert.ok(!drive.map.parkedCars.some(car => car.id === route.takeover));
       assert.ok(game.mapFor(mission.id).parkedCars.some(car => car.id === route.takeover));
@@ -1008,7 +1012,8 @@ function playRedesignedRoute(game, mission, route) {
     const { objective } = drive.segment;
     if (!drive.outcome && distance(drive.player, objective.destination) <= objective.destination.radius &&
         ((objective.paintShop && !drive.paintVisited) || (objective.pickups && !drive.pickedUp))) reachedLockedFinish = true;
-    if (drive.patrolActive) assert.ok(onRoad(drive.map, drive.patrol));
+    if (drive.patrolActive) assert.ok(onRoad(drive.map, drive.patrol),
+      `${mission.id} ${route.label} step ${steps}: patrol ${JSON.stringify(drive.patrol)}, target ${JSON.stringify(drive.patrolWaypoint)}, player ${JSON.stringify(drive.player)}`);
     if ((until === 'pickup' && drive.collectedPickupIds.has(pickup)) ||
         (until === 'takeover' && takeover) || (until === 'landed' && landed)) {
       stageIndex += 1;
@@ -1052,6 +1057,54 @@ function startAuthoredMission(game, mission) {
   assert.equal(game.dispatch('start'), true, mission.id);
   assert.equal(game.state.run.vehicleId, hatchbackId, mission.id);
 }
+
+test('C1-13 and C1-15 produce reciprocal collisions from their actual spawns', async t => {
+  const content = await authoredContent();
+  if (content.chapter.missions.length !== 25) return t.skip('Requires the redesigned traffic missions');
+  for (const [index, id, points, moving] of [
+    [12, 'c1-13-park-north', [[288, 448], [128, 448], [128, 1143], [77, 1143]], false],
+    [14, 'c1-15-civilian-north-avenue-car', [[-532, 112], [-235, 112]], true],
+  ]) {
+    const mission = content.chapter.missions[index];
+    const game = installedCampaign(content, content.chapter.missions.slice(0, index).map(entry => entry.id))();
+    startAuthoredMission(game, mission);
+    const { drive } = game.state.run;
+    const input = guide([mission.spawn, ...points.map(([x, y]) => ({ x, y }))]);
+    const actor = () => moving ? drive.traffic.find(car => car.id === id).current : drive.parkedPoses.get(id);
+    let hit;
+    for (let i = 0; i < 1300 && !drive.outcome && !hit; i += 1) {
+      const before = { ...actor() };
+      const speed = drive.player.speed;
+      game.tick(input(drive.player));
+      if (drive.damage === hatchback.maxDamage) continue;
+      const solved = drive.groundPhysics.snapshot().actors.find(actor => actor.id === id);
+      hit = { before, speed, motion: solved.motion, step: i + 1 };
+    }
+    assert.ok(hit, mission.id + ' collided using driving input');
+    assert.equal(drive.damage, hatchback.maxDamage - 1);
+    assert.match(drive.incident, /civilian impact/i);
+    assert.ok(drive.player.speed < hit.speed * .8, mission.id + ' player lost speed');
+    if (moving) {
+      assert.equal(drive.trafficContact, id);
+      assert.ok(hit.motion.x > 5, mission.id + ' oncoming actor was redirected');
+    } else {
+      assert.ok(Math.hypot(hit.motion.x, hit.motion.y) > 15, mission.id + ' parked actor received momentum');
+    }
+    const collisionPose = { ...actor() };
+    for (let i = 0; i < 15; i += 1) {
+      const previous = actor();
+      game.tick({ brake: true });
+      assert.ok(distance(actor(), previous) < 3, mission.id + ' actor moved continuously');
+      if (i === 5) assert.ok(distance(actor(), collisionPose) > .5, mission.id + ' actor displaced soon after impact');
+    }
+    assert.equal(drive.damage, hatchback.maxDamage - 1, mission.id + ' sustained contact costs one pip');
+    assert.ok(distance(actor(), collisionPose) > 3, mission.id + ' actor continued after the impulse');
+    t.diagnostic(mission.id + ' tick ' + hit.step + ', actor displaced ' +
+      distance(actor(), hit.before).toFixed(2) + ' units over 16 steps');
+    game.dispatch('pause');
+    game.dispatch('home');
+  }
+});
 
 test('the 25-job campaign clears, resumes its only bonus, and awards the sedan once', async t => {
   const content = await authoredContent();
@@ -1158,7 +1211,8 @@ test('the 25-job patrol stays parked until C1-17 passes its gate, moves to captu
   const parked = { ...drive.patrol };
   assert.deepEqual(parked, activation.spawn);
   for (let step = 0; step < 200 && !drive.patrolActive; step += 1) {
-    assert.deepEqual(drive.patrol, parked);
+    assert.ok(distance(drive.patrol, parked) < .001);
+    assert.ok(angleDifference(drive.patrol.heading, parked.heading) < .001);
     assert.equal(drive.capture, 0);
     assert.ok(drive.player.y >= activation.coordinate);
     game.tick(NEUTRAL_INPUT);
@@ -1166,15 +1220,15 @@ test('the 25-job patrol stays parked until C1-17 passes its gate, moves to captu
   assert.equal(drive.patrolActive, true);
   assert.equal(drive.heat, 1);
   assert.ok(drive.player.y < activation.coordinate);
-  let movedAtCruise = false;
+  let movedAtPursuitSpeed = false;
   for (let step = 0; step < 500 && game.state.phase === 'driving'; step += 1) {
     const before = { ...drive.patrol };
     game.tick({ brake: true });
     const motion = distance(drive.patrol, before);
-    assert.ok(motion <= speed * STEP + 1e-9);
-    movedAtCruise ||= Math.abs(motion - speed * STEP) < 1e-9;
+    assert.ok(motion <= speed * STEP + .001);
+    movedAtPursuitSpeed ||= motion > speed * STEP * .75;
   }
-  assert.ok(movedAtCruise);
+  assert.ok(movedAtPursuitSpeed);
   assert.equal(drive.player.speed, 0);
   assert.deepEqual(drive.outcome, { kind: 'failure', reason: 'busted' });
   assert.ok(drive.capture >= captureSeconds);

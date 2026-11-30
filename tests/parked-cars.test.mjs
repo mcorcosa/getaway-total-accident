@@ -49,22 +49,23 @@ test('parked cars use exact cardinal footprints in a mission-local body surface'
   }
 });
 
-test('a parked car gives one static impact and lets the driver steer away without braking', () => {
+test('a parked rigid body moves on impact and lets the driver steer away without braking', () => {
   const base = makeMap(world, ['street'], { driveOnLand: true });
   const map = withParkedCars(base, [coupe]);
   const segment = { spawn: { x: 30, y: 75, heading: 0 }, objective: { kind: 'delivery', destination: { ...end, radius: 5 } } };
   const drive = startDrive(segment, map, hatchback);
   for (let i = 0; i < 150 && !drive.impact; i += 1) stepDrive(drive);
-  assert.equal(drive.impact?.x, 92.5);
-  assert.equal(drive.impact.nx, -1);
+  assert.ok(drive.impact?.x >= 92.4 && drive.impact.x < 96);
+  assert.ok(drive.impact.nx < -.98);
   assert.equal(drive.damage, hatchback.maxDamage - 1);
+  assert.ok(drive.parkedPoses.get(coupe.id).x > coupe.x + .1);
   for (let i = 0; i < 15; i += 1) stepDrive(drive);
   assert.equal(drive.damage, hatchback.maxDamage - 1);
 
   const input = { ...NEUTRAL_INPUT, steering: -1, touchSteering: true };
   for (let i = 0; i < 120 && drive.player.y > 52; i += 1) {
     stepDrive(drive, input);
-    assert.ok(bodyFits(map, hatchback, drive.player));
+    assert.ok(bodyFits(base, hatchback, drive.player));
   }
   assert.ok(drive.player.y <= 52 && drive.player.speed >= 35);
   assert.equal(drive.damage, hatchback.maxDamage - 1);

@@ -56,11 +56,13 @@ export function advanceDrivePresentation(drive) {
     elapsed: drive.elapsed, player: { ...drive.player }, patrol: drive.patrol && { ...drive.patrol },
     zoom: advanceSpeedZoom(drive), lead: dampedSlipLead(vehicleChanged ? undefined : record?.current.lead, drive),
     ...(drive.traffic && { traffic: drive.traffic }),
+    ...(drive.parkedPoses && { parked: drive.parkedPoses }),
+    ...(drive.propPoses && { props: drive.propPoses }),
     ...(drive.flightHeight !== undefined && { flightHeight: drive.flightHeight }),
   };
   // A wall sweep can contain several contact segments. Use the legal end pose
   // directly on that tick so the rendered body stays aligned with the hit.
-  const previous = vehicleChanged || drive.clearOfWall === 0 ? current : record?.current ?? current;
+  const previous = vehicleChanged ? current : record?.current ?? current;
   presentationByDrive.set(drive, { previous, current, fraction: 0, vehicle: drive.vehicle });
 }
 
@@ -88,6 +90,8 @@ export function drivePresentation(drive) {
   const blendPose = (from, to) => ({
     x: blend(from.x, to.x), y: blend(from.y, to.y), heading: mixAngle(from.heading, to.heading, fraction),
   });
+  const blendActors = (from, to) => new Map([...to].map(([id, point]) =>
+    [id, from?.has(id) ? blendPose(from.get(id), point) : point]));
   return {
     player: {
       ...blendPose(previous.player, current.player), speed: blend(previous.player.speed, current.player.speed),
@@ -97,6 +101,8 @@ export function drivePresentation(drive) {
     ...(current.traffic && { traffic: current.traffic.map(actor => ({
       ...actor, current: blendPose(actor.previous, actor.current),
     })) }),
+    ...(current.parked && { parked: blendActors(previous.parked, current.parked) }),
+    ...(current.props && { props: blendActors(previous.props, current.props) }),
     ...(current.flightHeight !== undefined && { flightHeight: blend(previous.flightHeight, current.flightHeight) }),
     zoom: blend(previous.zoom, current.zoom),
     lead: { x: blend(previous.lead.x, current.lead.x), y: blend(previous.lead.y, current.lead.y) },

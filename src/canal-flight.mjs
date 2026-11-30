@@ -60,12 +60,33 @@ export function canalGroundEvent(map, vehicle, from, to, sweep, motion) {
     canalId: contact.canal.id, crossingId: contact.crossing.id, side: contact.side };
 }
 
-// Advance once per 60 Hz simulation step. The takeoff plane is tick zero.
-export function advanceCanalFlight(map, vehicle, flight) {
+// A solid prevents Rapier reaching this plane; open mouths deliberately have no ground collider.
+export function solvedCanalEvent(map, vehicle, from, player) {
+  const launch = canalGroundEvent(map, vehicle, from, player, { pose: player, time: 1 }, player);
+  if (launch) return launch;
+  const cos = Math.abs(Math.cos(player.heading));
+  const sin = Math.abs(Math.sin(player.heading));
+  const halfX = (cos * vehicle.length + sin * vehicle.width) / 2;
+  const halfY = (sin * vehicle.length + cos * vehicle.width) / 2;
+  for (const canal of map.canals ?? []) {
+    const { x, width } = canal.water;
+    const side = player.x < x + width / 2 ? 'west' : 'east';
+    const nose = side === 'west' ? player.x + halfX - x : x + width - (player.x - halfX);
+    if (nose <= .08 || !canal.crossings.some(crossing => {
+      const mouth = crossing[side].mouth;
+      return player.y - halfY >= mouth.y && player.y + halfY <= mouth.y + mouth.height;
+    })) continue;
+    return { kind: 'water', reason: 'water', source: 'mouth', pose: player, height: 0 };
+  }
+  return null;
+}
+
+// A live attempt supplies the horizontal pose solved by Rapier. Preflight may sample analytically.
+export function advanceCanalFlight(map, vehicle, flight, solvedPose) {
   const tick = flight.tick + 1;
   const seconds = tick * stepSeconds;
   const { origin, vx, vy, speed, travelHeading } = flight;
-  const pose = { x: origin.x + vx * seconds, y: origin.y + vy * seconds, heading: origin.heading };
+  const pose = solvedPose ?? { x: origin.x + vx * seconds, y: origin.y + vy * seconds, heading: origin.heading };
   if (tick < CANAL_FLIGHT_TICKS) {
     const progress = tick / CANAL_FLIGHT_TICKS;
     return { kind: 'airborne', pose, speed, travelHeading, height: 64 * progress * (1 - progress),

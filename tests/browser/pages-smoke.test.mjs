@@ -21,9 +21,12 @@ const types = {
   '.jpg': 'image/jpeg',
   '.png': 'image/png',
   '.webp': 'image/webp',
+  '.LICENSE': 'text/plain; charset=utf-8',
 };
+const rapier = 'vendor/rapier2d-compat-0.21.0.mjs';
+const rapierLicense = 'vendor/rapier2d-compat-0.21.0.LICENSE';
 const expectedRequests = [
-  '', 'src/app.mjs', 'src/styles.css', 'vendor/pixi.mjs',
+  '', 'src/app.mjs', 'src/styles.css', 'vendor/pixi.mjs', rapier,
   'src/content/chapter1.json', 'src/content/world.json',
   'assets/ui/palmera-bay.jpg', 'assets/ui/postcards/first-job.jpg',
   'assets/ui/postcards/canal-ward.jpg', 'assets/ui/postcards/success.jpg',
@@ -37,7 +40,7 @@ function pagesServer(responses) {
     const file = pathname === prefix ? 'index.html' : pathname.slice(prefix.length);
     const contentType = types[extname(file)];
     if (request.method !== 'GET' || !pathname.startsWith(prefix) ||
-        !/^(?:[\w-]+\/)*[\w-]+\.[a-z]+$/.test(file) || !contentType) {
+        !/^(?:[\w-]+\/)*[\w-]+(?:\.[\w-]+)*\.[a-z]+$/i.test(file) || !contentType) {
       response.writeHead(404).end();
       return;
     }
@@ -87,6 +90,13 @@ test('Pages project URL serves Chapter 1 and banks an authored Mission 1 clear',
     assert.equal(texture.status, 200);
     assert.equal(texture.headers.get('content-type'), 'image/png');
     assert.deepEqual(Buffer.from(await texture.arrayBuffer()), await readFile(new URL(`../../${file}`, import.meta.url)));
+  }
+  for (const [file, installed] of [[rapier, 'dist/rapier.mjs'], [rapierLicense, 'LICENSE']]) {
+    const response = await fetch(origin + prefix + file);
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('content-type'), types[extname(file)]);
+    assert.deepEqual(Buffer.from(await response.arrayBuffer()),
+      await readFile(new URL(`../../node_modules/@dimforge/rapier2d-compat/${installed}`, import.meta.url)));
   }
   responses.length = 0;
 

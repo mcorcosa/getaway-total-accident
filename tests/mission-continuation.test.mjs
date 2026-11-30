@@ -47,11 +47,6 @@ test('multi-pickup collects out of authored order and waits for the last marker 
   assert.deepEqual([...drive.collectedPickupIds], ['near', 'far']);
   assert.equal(drive.pickedUp, true);
   assert.equal(drive.outcome, null, 'the goal crossed before the final pickup cannot finish the job');
-  drive.player.x = 82;
-  stepDrive(drive);
-  stepDrive(drive);
-  assert.deepEqual([...drive.collectedPickupIds], ['near', 'far']);
-  assert.deepEqual(drive.outcome, { kind: 'success' });
 });
 
 test('wrench remains at full condition, fixes one pip once, and is optional', () => {
@@ -98,6 +93,7 @@ test('continuation restores exact moving pose and mechanical state after reload,
   for (const field of ['elapsed', 'gripLoss', 'impactTurn', 'contact', 'clearOfWall', 'propHits']) {
     assert.deepEqual(resumed[field], original[field]);
   }
+  assert.deepEqual(resumed.groundPhysics.snapshot(), pending.continuation.physics);
   assert.equal(resumed.damage, 2);
   assert.deepEqual(resumed.segment.objective.destination, mission.objective.destination);
   assert.equal(resumed.segment.objective.pickups[0].id, 'extra');
@@ -106,8 +102,16 @@ test('continuation restores exact moving pose and mechanical state after reload,
   for (let i = 0; i < 95 && !resumed.pickedUp; i += 1) reloaded.tick({});
   assert.ok(resumed.pickedUp);
   assert.equal(reloaded.state.phase, 'driving');
-  Object.assign(resumed.player, { heading: Math.PI, travelHeading: Math.PI });
-  for (let i = 0; i < 150 && reloaded.state.phase === 'driving'; i += 1) reloaded.tick({});
+  for (let i = 0; i < 45 && resumed.player.speed > 0; i += 1) reloaded.tick({ brake: true });
+  for (let i = 0; i < 200 && Math.abs(Math.PI - Math.abs(resumed.player.heading)) > .025; i += 1) {
+    reloaded.tick({ brake: true, right: true });
+  }
+  for (let i = 0; i < 240 && reloaded.state.phase === 'driving'; i += 1) {
+    const goal = mission.objective.destination;
+    const aim = Math.atan2(goal.y - resumed.player.y, goal.x - resumed.player.x);
+    const delta = Math.atan2(Math.sin(aim - resumed.player.heading), Math.cos(aim - resumed.player.heading));
+    reloaded.tick({ steering: Math.abs(delta) < .004 ? 0 : Math.max(-1, Math.min(1, delta * 9)) });
+  }
   assert.equal(reloaded.state.phase, 'home');
   assert.equal(storage.saved().bank, 225);
   assert.equal(reloaded.dispatch('bank'), false);

@@ -63,23 +63,23 @@ test('traffic starts at its authored phase, pauses with the run and resets on a 
 
 test('a missed pass stays dormant, while the correct pass enables heat until paint', () => {
   const patrol = { speed: 20, captureRadius: 4, captureSeconds: 1.4, activation: {
-    kind: 'pass', axis: 'x', coordinate: 180, direction: 1, span: [95, 105],
-    spawn: { x: 180, y: 100, heading: 0 },
+    kind: 'pass', axis: 'x', coordinate: 180, direction: 1, span: [95, 122],
+    spawn: { x: 180, y: 118, heading: 0 },
   } };
   const spawnAt = y => startDrive({ spawn: { x: 90, y, heading: 0 }, patrol,
     objective: { ...driveTo(355, y), paintShop: { x: 290, y: 100, radius: 6 } } }, map, hatchback);
-  const missed = spawnAt(120);
+  const missed = spawnAt(138);
   const correct = spawnAt(100);
   for (let frame = 0; frame < 110; frame++) {
     stepDrive(missed);
     stepDrive(correct);
     if (correct.player.x <= 180) {
-      assert.deepEqual(correct.patrol, patrol.activation.spawn);
+      assert.ok(Math.hypot(correct.patrol.x - 180, correct.patrol.y - 118) < .001);
       assert.equal(correct.heat, 0);
     }
   }
   assert.equal(missed.patrolActive, false);
-  assert.deepEqual(missed.patrol, patrol.activation.spawn);
+  assert.ok(Math.hypot(missed.patrol.x - 180, missed.patrol.y - 118) < .001);
   for (let frame = 0; frame < 80 && missed.player.x <= 360; frame++) stepDrive(missed);
   assert.ok(missed.player.x > 360);
   assert.equal(missed.outcome, null, 'destination requires the paint visit');
@@ -110,6 +110,7 @@ test('the same canal mouth launches a fast approach but sinks a slow approach', 
   assert.equal(fast.flightEvent, 'landed');
   assert.deepEqual(fast.outcome, { kind: 'success' });
   assert.equal(solid.flightEvent, null);
+  assert.equal(solid.outcome, null);
   assert.ok(solid.player.x < 716);
   assert.ok(solid.damage < hatchback.maxDamage, 'a solid shore retains impact damage');
 });

@@ -11,18 +11,38 @@ export function newProgress(starterId = STARTER_VEHICLE_ID) {
 
 const between = (value, min, max) => Number.isFinite(value) && value >= min && value <= max;
 
+function validPhysicalCheckpoint(physics, player, elapsed) {
+  if (physics === undefined) return true;
+  const validActor = actor => actor &&
+    typeof actor.id === 'string' && actor.id.length > 0 && actor.id.length <= 80 &&
+    between(actor.pose?.x, -1e6, 1e6) && between(actor.pose?.y, -1e6, 1e6) &&
+    between(actor.pose?.heading, -Math.PI, Math.PI) &&
+    between(actor.motion?.x, -2000, 2000) && between(actor.motion?.y, -2000, 2000) &&
+    between(actor.motion?.angular, -500, 500) && typeof actor.sleeping === 'boolean' &&
+    between(actor.yieldUntil, 0, elapsed + 1);
+  return physics && validActor(physics.player) && physics.player.id === 'player' &&
+    Math.hypot(physics.player.pose.x - player.x, physics.player.pose.y - player.y) <= .001 &&
+    Math.abs(physics.player.pose.heading - player.heading) <= .001 &&
+    Math.abs(Math.hypot(physics.player.motion.x, physics.player.motion.y) - player.speed) <= .002 &&
+    Array.isArray(physics.actors) && physics.actors.length <= 128 && physics.actors.every(validActor) &&
+    !physics.actors.some(actor => actor.id === 'player') &&
+    new Set(physics.actors.map(actor => actor.id)).size === physics.actors.length &&
+    between(physics.lastPlayerDamage, -1, elapsed);
+}
+
 export function validContinuation(value, vehicle) {
   const { player, powertrain, elapsed, gripLoss, impactTurn, contact, clearOfWall, propHits } = value ?? {};
   const profile = vehicle.powertrain;
   return value?.version === 1 && player &&
     [player.x, player.y].every(axis => between(axis, -1e6, 1e6)) &&
     [player.heading, player.travelHeading].every(angle => between(angle, -Math.PI, Math.PI)) &&
-    between(player.speed, 0, vehicle.speed) &&
+    between(player.speed, 0, value.physics === undefined ? vehicle.speed : vehicle.speed * 2) &&
     (profile?.kind === 'combustion'
       ? Number.isInteger(powertrain?.gear) && between(powertrain.gear, 1, profile.gearRatios.length) &&
         between(powertrain.rpm, profile.idleRpm, profile.maxRpm) && between(powertrain.shiftRemaining, 0, profile.shiftSeconds)
       : powertrain === null) &&
     between(elapsed, 0, 86400) && between(gripLoss, 0, 1) && between(impactTurn, -.22, .22) &&
+    validPhysicalCheckpoint(value.physics, player, elapsed) &&
     typeof contact === 'boolean' && between(clearOfWall, 0, elapsed + .201) &&
     Array.isArray(propHits) && propHits.length <= 128 &&
     propHits.every(hit => Array.isArray(hit) && hit.length === 2 && typeof hit[0] === 'string' &&

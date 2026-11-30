@@ -57,7 +57,7 @@ test('a wrapped heading takes the short arc and a reset clock keeps the last vis
   assert.deepEqual(drivePresentation(replay).player, replay.player);
 });
 
-test('hard contact presents its authoritative wall pose and recovery uses fresh samples', () => {
+test('hard contact interpolates solved poses and recovery uses fresh samples', () => {
   const wall = { ...arena, roads: [{ ...arena.roads[0], width: 290 }] };
   const drive = startDrive(segment, wall, vehicle);
   advanceDrivePresentation(drive);
@@ -68,7 +68,9 @@ test('hard contact presents its authoritative wall pose and recovery uses fresh 
   }
   assert.ok(drive.impact);
   assert.equal(drive.damage, vehicle.maxDamage - 1);
-  assert.deepEqual(drivePresentation(drive).player, drive.player);
+  const contactView = drivePresentation(drive).player;
+  assert.ok(Math.abs(contactView.x - drive.player.x) < 2);
+  assert.ok(contactView.x + vehicle.length / 2 <= 290.05);
   let cleared = false;
   for (let i = 0; i < 180 && !cleared; i += 1) {
     const before = { ...drive.player };
@@ -76,12 +78,9 @@ test('hard contact presents its authoritative wall pose and recovery uses fresh 
     advanceDrivePresentation(drive);
     setDrivePresentationFraction(drive, .5);
     const view = drivePresentation(drive).player;
-    if (drive.clearOfWall === 0) assert.deepEqual(view, drive.player);
-    else {
-      near(view.x, (before.x + drive.player.x) / 2);
-      near(view.y, (before.y + drive.player.y) / 2);
-      cleared = drive.player.speed > 15;
-    }
+    near(view.x, (before.x + drive.player.x) / 2);
+    near(view.y, (before.y + drive.player.y) / 2);
+    cleared = drive.clearOfWall > 0 && drive.player.speed > 15;
   }
   assert.ok(cleared);
   assert.equal(drive.damage, vehicle.maxDamage - 1);

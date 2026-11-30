@@ -26,6 +26,7 @@ const copied = [
   'src/pixi/world-materials.mjs',
   'src/pixi/world-view.mjs',
   'src/renderer.mjs',
+  'src/rapier-physics.mjs',
   'src/save.mjs',
   'src/schema.mjs',
   'src/simulation.mjs',
@@ -87,10 +88,16 @@ async function copy(source, target = source) {
 }
 
 const pixi = 'node_modules/pixi.js';
+const rapier = 'node_modules/@dimforge/rapier2d-compat';
+const rapierVersion = '0.21.0';
 const lock = JSON.parse(await readFile(join(root, 'package-lock.json'), 'utf8'));
 const { version } = JSON.parse(await readFile(join(root, pixi, 'package.json'), 'utf8'));
 if (version !== lock.packages[pixi].version) {
   throw new Error('Installed PixiJS does not match package-lock.json. Run npm ci.');
+}
+const { version: installedRapier } = JSON.parse(await readFile(join(root, rapier, 'package.json'), 'utf8'));
+if (installedRapier !== rapierVersion || lock.packages[rapier]?.version !== rapierVersion) {
+  throw new Error('Installed Rapier does not match the pinned version. Run npm ci.');
 }
 
 const html = await readFile(join(root, 'index.html'), 'utf8');
@@ -104,6 +111,8 @@ try {
   for (const file of copied) await copy(file);
   await copy(`${pixi}/dist/pixi.min.mjs`, 'vendor/pixi.mjs');
   await copy(`${pixi}/LICENSE`, 'vendor/pixi.LICENSE');
+  await copy(`${rapier}/dist/rapier.mjs`, `vendor/rapier2d-compat-${rapierVersion}.mjs`);
+  await copy(`${rapier}/LICENSE`, `vendor/rapier2d-compat-${rapierVersion}.LICENSE`);
   await writeFile(join(staging, 'index.html'), publicHtml);
   await writeFile(join(staging, '.nojekyll'), '');
 
@@ -115,4 +124,4 @@ try {
     await rm(staging, { recursive: true });
   }
 }
-console.log(`Built ${copied.length + 4} files in ${output} with PixiJS ${version}.`);
+console.log(`Built ${copied.length + 6} files in ${output} with PixiJS ${version} and Rapier ${rapierVersion}.`);

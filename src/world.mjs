@@ -627,3 +627,26 @@ export function withParkedCars(map, parkedCars = []) {
     },
   };
 }
+
+const physicsWallsByMap = new WeakMap();
+
+// Gameplay uses these rectangles only to create fixed Rapier colliders.
+export function physicsWalls(map) {
+  const known = physicsWallsByMap.get(map);
+  if (known) return known;
+  const movingFootprints = new Set(map.parkedCars?.map(car => car.footprint));
+  const surface = map.bodySurface ?? map.playerSurface ?? map;
+  const obstacles = surface.obstacles.filter(rect => !movingFootprints.has(rect));
+  if (!map.playerSurface) {
+    const depth = 3.6;
+    const perimeter = exposedWalls({ roads: surface.roads, obstacles: [] }).map(wall =>
+      insideWallStrip({ ...wall, nx: -wall.nx, ny: -wall.ny }, depth));
+    const openings = (map.canals ?? []).flatMap(canal => canal.crossings.flatMap(crossing =>
+      [crossing.west.mouth, crossing.east.mouth].map(mouth => ({
+        x: mouth.x - depth, width: 2 * depth, y: mouth.y, height: mouth.height,
+      }))));
+    obstacles.push(...cutRects(perimeter, openings));
+  }
+  physicsWallsByMap.set(map, obstacles);
+  return obstacles;
+}

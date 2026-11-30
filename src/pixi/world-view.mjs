@@ -882,9 +882,10 @@ export function liveWorld(parent, drive, width, height, overlays, loss = false) 
   let lastMark;
   const drawSmoke = engineSmoke(camera);
   const { objective } = drive.segment;
-  const drawMarkers = !loss && (objective.pickups || objective.wrench || objective.paintShop || objective.takeover) &&
+  const showsMarkers = !loss;
+  const drawMarkers = showsMarkers && (objective.pickups || objective.wrench || objective.paintShop || objective.takeover) &&
     objectiveMarkers(parent, camera, drive, { width, height, overlays });
-  const kinds = loss || drawMarkers ? [] : ['destination', ...(objective.pickup ? ['pickup'] : [])];
+  const kinds = !showsMarkers || drawMarkers ? [] : ['destination', ...(objective.pickup ? ['pickup'] : [])];
   const marks = Object.fromEntries(kinds.map(kind => [kind, marker(camera, objective[kind], kind, `world-${kind}`)]));
   const flight = drive.flightHeight !== undefined;
   let vehicle = drive.vehicle;
@@ -947,6 +948,10 @@ export function liveWorld(parent, drive, width, height, overlays, loss = false) 
     camera.scale.set(zoom);
     drawWater({ ...view, x: view.x - shake.x / zoom, y: view.y - shake.y / zoom }, worldTime(drive));
     drawProps(drive.propHits, drive.elapsed);
+    for (const [id, point] of presentation?.props ?? drive.propPoses ?? []) {
+      const view = camera.getChildByLabel(`roadside-prop:${id}`, true);
+      if (view) pose(view, point);
+    }
     const newestMark = drive.skidMarks.at(-1);
     if (newestMark !== lastMark) {
       paintTireMarks(skid, drive.skidMarks);
@@ -970,6 +975,10 @@ export function liveWorld(parent, drive, width, height, overlays, loss = false) 
     if (traffic) {
       for (const actor of presentation?.traffic ?? drive.traffic) pose(traffic.get(actor.id), actor.current);
     }
+    for (const [id, point] of presentation?.parked ?? drive.parkedPoses ?? []) {
+      const view = parkedCars?.get(id);
+      if (view) pose(view, point);
+    }
     if (police) {
       police.visible = Boolean(drive.patrol);
       if (drive.patrol) pose(police, presentation?.patrol ?? drive.patrol);
@@ -979,7 +988,7 @@ export function liveWorld(parent, drive, width, height, overlays, loss = false) 
         lastPatrolActive = drive.patrolActive;
       }
     }
-    if (loss) return;
+    if (!showsMarkers) return;
     if (drawMarkers) {
       drawMarkers(shot, lead, reducedMotion.matches, playerPose, shake);
       return;

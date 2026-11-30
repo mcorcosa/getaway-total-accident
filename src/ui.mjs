@@ -56,7 +56,7 @@ function pointerPresses(refresh) {
   };
 }
 
-export function statusScene(app, title, detail, fixtureLink) {
+export function statusScene(app, title, detail, fixtureLink, retry = false) {
   const { width, height } = app.screen;
   const previous = statusInput.get(app);
   previous?.events.abort();
@@ -69,12 +69,13 @@ export function statusScene(app, title, detail, fixtureLink) {
   if (detail) text(app.stage, detail, 18, Math.min(height * .16, 72) + 81, {
     size: 15, width: Math.min(width - 36, 570), color: colors.faded,
   });
-  if (fixtureLink) {
+  if (fixtureLink || retry) {
     const x = 18;
     const y = height - 83;
     const w = Math.min(252, width - 36);
+    const caption = retry ? 'Retry' : 'Open engineering fixture';
     const control = button(app.stage, [], {
-      id: 'open-fixture', name: 'Open engineering fixture', caption: 'Open engineering fixture',
+      id: retry ? 'retry-startup' : 'open-fixture', name: caption, caption,
       primary: 'aqua', x, y, w, h: 44,
     });
     const ring = graphics(app.stage, 'fixture-focus').roundRect(x - 3, y - 3, w + 6, 50, 10)
@@ -88,7 +89,7 @@ export function statusScene(app, title, detail, fixtureLink) {
       state.focused = ring.visible = focused;
       app.render();
     }
-    const open = () => location.assign('?fixture=1');
+    const open = () => retry ? location.reload() : location.assign('?fixture=1');
     const presses = pointerPresses(() => app.render());
     presses.bind(control);
     control.node.on('globalpointermove', presses.move);

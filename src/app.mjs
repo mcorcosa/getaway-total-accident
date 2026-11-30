@@ -2,6 +2,7 @@ import { advanceCarMotion } from './car-motion.mjs';
 import { createGame } from './game-state.mjs';
 import { loadContent } from './content-loader.mjs';
 import { advanceDrivePresentation, setDrivePresentationFraction } from './renderer.mjs';
+import { initializePhysics } from './rapier-physics.mjs';
 import { progressStore } from './save.mjs';
 import { STEP } from './simulation.mjs';
 
@@ -23,11 +24,10 @@ function start(app, gameUI, content, textures, attachObservation) {
   let dirty = true;
   let lastFrame;
   let accumulator = 0;
-  const store = progressStore(content.chapter, {
+  const game = createGame(content, progressStore(content.chapter, {
     fixture, getStorage: () => localStorage,
     onNotice(message) { notice = message; ui?.notice(message); },
-  });
-  const game = createGame(content, store);
+  }));
   const keys = new Map();
   const captures = new Set();
   const coarsePointer = window.matchMedia('(any-pointer: coarse)');
@@ -57,8 +57,9 @@ function start(app, gameUI, content, textures, attachObservation) {
   function act(action, value) {
     if (ui.holdingLoss()) return false;
     const previous = game.state.phase;
+    const previousDrive = game.state.run?.drive;
     if (!game.dispatch(action, value)) return false;
-    if (previous !== game.state.phase) clearInput();
+    if (previous !== game.state.phase || previousDrive !== game.state.run?.drive) clearInput();
     ui.show(previous === game.state.phase);
     return true;
   }
@@ -198,7 +199,11 @@ try {
   const { loadImages, prewarmCityHatchbackDamage } = await import('./pixi/assets.mjs');
   statusScene(app, 'Loading Palmera Bay');
   try {
-    const [content, textures] = await Promise.all([loadContent({ fixture }), loadImages()]);
+    const [content, textures] = await Promise.all([loadContent({ fixture }), loadImages(), initializePhysics().catch(cause => {
+      const error = new Error('Rapier could not start. Check that the game’s physics files are available, then retry.', { cause });
+      error.physicsUnavailable = true;
+      throw error;
+    })]);
     const observer = localEngineering && params.get('observe') === '1' ? await import('./pixi/observe.mjs') : null;
     resize(app);
     start(app, gameUI, content, textures, observer?.attachObservation);
@@ -207,7 +212,9 @@ try {
       else window.setTimeout(prewarmCityHatchbackDamage, 0);
     }
   } catch (error) {
-    const renderError = () => statusScene(app, 'Chapter 1 could not load', error.message, localEngineering && !fixture);
+    if (error.physicsUnavailable) canvas.setAttribute('aria-label', 'Physics unavailable. Press Tab, then Enter to retry.');
+    const renderError = () => statusScene(app, error.physicsUnavailable ? 'Physics unavailable' : 'Chapter 1 could not load',
+      error.message, !error.physicsUnavailable && localEngineering && !fixture, Boolean(error.physicsUnavailable));
     renderError();
     new ResizeObserver(() => { if (resize(app)) renderError(); }).observe(canvas);
   }

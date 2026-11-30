@@ -9,15 +9,23 @@ function mainFinish(drive) {
   return {
     version: 1, player: { ...player }, powertrain: powertrain && { ...powertrain },
     elapsed, gripLoss, impactTurn, contact, clearOfWall, propHits: [...propHits],
+    physics: drive.groundPhysics.snapshot(),
   };
 }
 
-function continueDrive(mission, map, vehicle, damage, checkpoint) {
+function continueDrive(mission, map, vehicle, damage, checkpoint, liveDrive) {
   const segment = {
     ...mission.bonus, spawn: mission.spawn,
     objective: { kind: 'pickup-delivery', pickups: [mission.bonus.pickup], destination: mission.objective.destination },
   };
-  const drive = startDrive(segment, map, vehicle, damage);
+  if (liveDrive) {
+    liveDrive.segment = segment;
+    liveDrive.outcome = null;
+    liveDrive.pickedUp = false;
+    liveDrive.collectedPickupIds = new Set();
+    return liveDrive;
+  }
+  const drive = startDrive(segment, map, vehicle, damage, checkpoint);
   const { player, powertrain, elapsed, gripLoss, impactTurn, contact, clearOfWall, propHits } = checkpoint;
   return {
     ...drive,
@@ -52,6 +60,7 @@ export function createGame({ world, chapter, fixture }, store) {
   }
 
   function home() {
+    state.run?.drive?.groundPhysics.dispose();
     state.phase = 'home';
     state.run = null;
     state.failure = null;
@@ -60,6 +69,7 @@ export function createGame({ world, chapter, fixture }, store) {
   function openMission(missionId) {
     const index = chapter.missions.findIndex(mission => mission.id === missionId);
     if (index < 0 || index > state.progress.cleared.length) return false;
+    state.run?.drive?.groundPhysics.dispose();
     const mission = chapter.missions[index];
     state.run = {
       mission, vehicleId: chooseVehicle(mission, state.progress.ownedVehicleIds),
@@ -79,6 +89,15 @@ export function createGame({ world, chapter, fixture }, store) {
     const map = maps.get(run.mission.id);
     const checkpoint = state.progress.pending?.continuation;
     if (!validContinuation(checkpoint, vehicle) || !bodyFits(map, vehicle, checkpoint.player)) return false;
+    if (checkpoint.physics) {
+      const actorIds = new Set([
+        ...(map.softProps ?? []).map(({ id }) => id),
+        ...(map.parkedCars ?? []).map(({ id }) => id),
+        ...(run.mission.traffic ?? []).map(({ id }) => id),
+      ]);
+      if (checkpoint.physics.actors.length !== actorIds.size ||
+          checkpoint.physics.actors.some(({ id }) => !actorIds.has(id))) return false;
+    }
     const target = run.mission.objective.destination;
     // A swept goal can be reached before the final step has moved the car its full distance.
     if (distance(checkpoint.player, target) > target.radius + 2 * STEP * vehicle.speed) return false;
@@ -96,7 +115,8 @@ export function createGame({ world, chapter, fixture }, store) {
     const map = maps.get(run.mission.id);
     const continuation = run.bonus && segment.resumeFrom === 'main-finish';
     if (continuation && !canBonus()) return false;
-    const drive = continuation ? continueDrive(run.mission, map, vehicle, damage, state.progress.pending.continuation) :
+    const drive = continuation ? continueDrive(run.mission, map, vehicle, damage,
+      state.progress.pending.continuation, run.drive) :
       startDrive(segment, map, vehicle, damage);
     if (run.bonus) save({ pending: null });
     run.damage = damage;
@@ -121,6 +141,7 @@ export function createGame({ world, chapter, fixture }, store) {
     if (run.drive.takeover) run.vehicleId = run.drive.takeover.vehicleId;
     if (!outcome) return false;
     if (outcome.kind === 'failure') {
+      run.drive.groundPhysics.dispose();
       state.failure = { reason: outcome.reason, lost: run.haul, bonus: run.bonus };
       run.haul = 0;
       state.phase = 'failure';
@@ -128,6 +149,7 @@ export function createGame({ world, chapter, fixture }, store) {
     }
     run.haul += run.drive.segment.payout;
     if (run.bonus) {
+      run.drive.groundPhysics.dispose();
       if (!bank()) {
         state.failure = { reason: 'balance-limit', lost: run.haul, bonus: true };
         state.phase = 'failure';
@@ -138,6 +160,7 @@ export function createGame({ world, chapter, fixture }, store) {
     run.firstClear = !state.progress.cleared.includes(mission.id);
     const cleared = run.firstClear ? [...state.progress.cleared, mission.id] : state.progress.cleared;
     const continuation = mission.bonus?.resumeFrom === 'main-finish' ? mainFinish(run.drive) : undefined;
+    if (!continuation) run.drive.groundPhysics.dispose();
     const award = mission.awardVehicleId;
     const ownedVehicleIds = award && !state.progress.ownedVehicleIds.includes(award)
       ? [...state.progress.ownedVehicleIds, award] : state.progress.ownedVehicleIds;

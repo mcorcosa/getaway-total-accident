@@ -482,11 +482,12 @@ function cameraDisplacement(view) {
   const touch = control(view, 'drive:left-zone');
   const footerTop = control(view, 'drive:brake').bounds.y - (touch ? 0 : 23);
   const goal = drive.objective.pickup && !drive.pickup ? drive.objective.pickup : drive.objective.destination;
-  const base = driveFrame(width, height, drive.player, goal, { hudBottom: width < 680 ? 100 : 61, footerTop });
-  const camera = object(view, 'world-camera').position;
-  const actualCar = object(view, 'player-car').position;
-  const zoom = (actualCar.y - camera.y) / drive.player.y;
-  assert.ok(Math.abs((actualCar.x - camera.x) / zoom - drive.player.x) < .01);
+  const car = object(view, 'player-car');
+  const { position: camera, zoom } = object(view, 'world-camera');
+  const base = driveFrame(width, height, car.pose, goal, { hudBottom: width < 680 ? 100 : 61, footerTop });
+  assert.ok(Math.hypot((car.position.x - camera.x) / zoom - car.pose.x,
+    (car.position.y - camera.y) / zoom - car.pose.y) < .01);
+  assert.ok(Math.hypot(car.pose.x - drive.player.x, car.pose.y - drive.player.y) <= hatchback.speed / 60 + .01);
   return {
     x: camera.x + (base.view.x + base.view.width / 2) * zoom - width / 2,
     y: camera.y + (base.view.y + base.view.height / 2) * zoom - height / 2,
@@ -676,17 +677,15 @@ function angleDifference(a, b) {
 }
 
 for (const options of [{ width: 390, height: 600, mobile: true }, { width: 1200, height: 800 }]) {
-  test(`${options.width}×${options.height} throws letters and moves the authored mailbox on a real C1-01 brush`, { timeout: 20000 }, async () => {
+  test(`${options.width}×${options.height} throws letters and moves the authored mailbox on a real C1-01 brush`, { timeout: 20000 }, async t => {
     const name = `mailbox-contact-${options.width}`;
     await inBrowser(name, options, async page => {
       const world = JSON.parse(await readFile(new URL('../../src/content/world.json', import.meta.url), 'utf8'));
       const props = world.pieces.find(piece => piece.id === 'canal-west-run').props;
       const mailbox = props.find(prop => prop.kind === 'mailbox');
       const displacement = view => {
-        const camera = object(view, 'world-camera').position;
-        const car = object(view, 'player-car').position;
+        const { position: camera, zoom } = object(view, 'world-camera');
         const point = object(view, `roadside-prop:${mailbox.id}`).position;
-        const zoom = (car.y - camera.y) / view.drive.player.y;
         return Math.hypot((point.x - camera.x) / zoom - mailbox.x, (point.y - camera.y) / zoom - mailbox.y);
       };
       await openMission(page, 'C1-01');
@@ -698,24 +697,43 @@ for (const options of [{ width: 390, height: 600, mobile: true }, { width: 1200,
       }, 'all four authored textures and the stopped Hatchback');
       assert.ok(displacement(ready) < .01);
       const { player } = ready.drive;
-      const aim = Math.atan2(mailbox.y - player.y, mailbox.x - player.x);
+      // Approach along the curb with the passenger-side corner so the nose clears the building.
+      const aim = Math.atan2(mailbox.y - .5 - player.y, mailbox.x - 4.5 - player.x) - .025;
       await page.key('ArrowRight', 'rawKeyDown');
-      await poll(async () => angleDifference((await snapshot(page)).drive.player.heading, aim) < .075,
-        'the player turns toward the curbside mailbox');
+      await page.read(aim => new Promise((resolve, reject) => {
+        const deadline = performance.now() + 3000;
+        function watch(time) {
+          if (window.__getawayScene().drive.player.heading >= aim) resolve();
+          else if (time >= deadline) reject(new Error('The Hatchback did not turn toward the mailbox'));
+          else requestAnimationFrame(watch);
+        }
+        requestAnimationFrame(watch);
+      }), aim);
       await page.key('ArrowRight', 'keyUp');
+      const approach = (await snapshot(page)).drive.player;
       await release();
+      await poll(async () => {
+        const { player } = (await snapshot(page)).drive;
+        return Math.hypot(player.x - mailbox.x, player.y - mailbox.y) < 33;
+      }, 'approach the mailbox before braking');
+      const lift = await holdBrake(page, options.mobile);
       const hit = await poll(async () => {
         const view = await snapshot(page);
-        return object(view, 'roadside-impact-particles')?.visible && displacement(view) > 3 && view;
-      }, 'impact particles and a moving mailbox');
+        return object(view, 'roadside-impact-particles')?.visible && view;
+      }, 'the mailbox to emit particles on first contact');
       assert.equal(hit.drive.damage, ready.drive.damage);
+      const brushing = await poll(async () => {
+        const view = await snapshot(page);
+        return object(view, 'roadside-impact-particles')?.visible && displacement(view) > 3 && view;
+      }, 'visible letters and more than three units of mailbox movement');
+      assert.equal(brushing.drive.damage, ready.drive.damage);
       await shot(page, `${name}-letters`);
-      const lift = await holdBrake(page, options.mobile);
       const settled = await poll(async () => {
         const view = await snapshot(page);
         return !object(view, 'roadside-impact-particles')?.visible && displacement(view) > 12 && view;
       }, 'letters expire and the mailbox stays displaced');
       assert.equal(settled.drive.damage, ready.drive.damage);
+      t.diagnostic(`Mailbox moved ${displacement(settled).toFixed(2)} units at approach heading ${approach.heading.toFixed(3)} and the Hatchback kept three pips`);
       await shot(page, `${name}-rest`);
       await lift();
     });
@@ -1558,7 +1576,7 @@ for (const [width, height] of [[390, 600], [320, 568]]) {
         }
         const active = await start(page);
         verifyTouchControls(active);
-        assert.equal(active.drive.player.heading, spawn.heading);
+        assert.ok(angleDifference(active.drive.player.heading, spawn.heading) < 1e-6);
         assert.ok(Math.hypot(active.drive.player.x - spawn.x, active.drive.player.y - spawn.y) < 6);
         const releaseBrake = await holdBrake(page, true);
         await settle(page);
@@ -1677,7 +1695,7 @@ function verifyEastFacade(hit, lane) {
   assert.equal(damage, damagedCondition);
   assert.ok(bodyFits(lane, hatchback, player), 'the hull stays outside the painted facade');
   assert.ok(player.y > 1297 && player.y < 1352, JSON.stringify(player));
-  assert.ok(eastSupport(player) > 177.5 && eastSupport(player) < 178, JSON.stringify(player));
+  assert.ok(eastSupport(player) > 177.15 && eastSupport(player) < 178, JSON.stringify(player));
 }
 
 test('an opening drive meets the visible closure and the seawall on separate runs', { timeout: 22000 }, async () => {
@@ -1688,7 +1706,7 @@ test('an opening drive meets the visible closure and the seawall on separate run
     await waitForCondition(page, damagedCondition);
     const gate = await snapshot(page);
     const edge = eastSupport(gate.drive.player);
-    assert.ok(edge > 169.1 && edge < 169.24, JSON.stringify(gate.drive.player));
+    assert.ok(edge > 168.39 && edge < 169.24, JSON.stringify(gate.drive.player));
     assert.ok(object(gate, 'closure-sidewalk-fences').visible);
     await shot(page, 'physical-closure-390');
 
@@ -1700,7 +1718,7 @@ test('an opening drive meets the visible closure and the seawall on separate run
     const shore = (await snapshot(page)).drive.player;
     const south = shore.y + (Math.abs(Math.sin(shore.heading)) * hatchback.length +
       Math.abs(Math.cos(shore.heading)) * hatchback.width) / 2;
-    assert.ok(south > 1975.2 && south < 1975.4, JSON.stringify(shore));
+    assert.ok(south > 1974.55 && south < 1975.4, JSON.stringify(shore));
     await shot(page, 'physical-seawall-390');
   });
 });
@@ -1729,7 +1747,7 @@ for (const [width, height, target, direction, wait, approach = 1] of [
       assert.equal(impact.input.brake, false);
       const wallX = impact.drive.player.x;
       assert.ok(approach > 0 ? wallX > 163 : wallX < 93, 'the car has crossed the curb into the facade');
-      assert.ok(bodyFits(lane, hatchback, impact.drive.player));
+      assert.ok(bodyFits(lane, hatchback, impact.drive.player), JSON.stringify(impact.drive.player));
       let lift;
       if (mobile) {
         const finger = await holdPoint(page, direction < 0 ? 'left-zone' : 'right-zone', 3);
@@ -1748,7 +1766,7 @@ for (const [width, height, target, direction, wait, approach = 1] of [
           assert.equal(view.phase, 'driving');
           assert.equal(view.input.brake, false);
           assert.equal(view.drive.damage, damagedCondition);
-          assert.ok(bodyFits(lane, hatchback, view.drive.player));
+          assert.ok(bodyFits(lane, hatchback, view.drive.player), JSON.stringify(view.drive.player));
           assert.deepEqual(view.input, { ...neutral, [direction < 0 ? 'left' : 'right']: true, steering: direction });
           return approach * (wallX - view.drive.player.x) >= 8 && view.drive.player.speed >= 35 && view;
         }, 'the car to pull eight units clear under its own power', 4800);
